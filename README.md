@@ -8,7 +8,7 @@ The flow is **Google sign-in → family/source selection → Sync and process �
 
 Existing installations should follow [the Supabase Windows upgrade guide](docs/supabase-upgrade.md). For a live HTTPS application, follow [the deployment guide](docs/supabase-deployment.md). Supabase supplies the database; the Node API/frontend/worker and Redis still need a continuously running host. The source update does not create or deploy that host.
 
-See [the current verification report](docs/supabase-verification.md) for the 581 application tests, five policy checks, production startup observations and deployment limitations.
+The [Phase 3 template patch](docs/phase3-templates.md) adds four file-based draft types with linked-source citations. Follow [its Windows upgrade guide](docs/phase3-templates-upgrade.md) when updating the Supabase release. The [Supabase verification report](docs/supabase-verification.md) records that earlier release's 581 application tests, five policy checks, startup observations and deployment limitations.
 
 ## Repository
 
@@ -174,7 +174,11 @@ Select a Drive folder and Gmail query, then **Sync and process**. Supported dire
 
 Triage uses keywords and an account sender allow-list. The list starts empty; unfamiliar/malformed senders require review. A matching domain is a signal, not email authentication or proof of coverage/payment.
 
-Renewal emails, checklists and parent messages use local English/Hindi templates for review/copying. Linking, mismatch/gap detection and alerts use deterministic rules/templates. Search returns keyword excerpts and source links. No LLM supplies extracted fields, links, action wording, drafts or search answers.
+Renewal emails, document-specific checklists, short parent messages and payment notes use local English/Hindi JSON templates for review/copying. Drafts fill slots from current extracted fields and linked policy/notice/receipt records; they include source links and field-level provenance. Conflicting values remain unknown, and the latest dated premium receipt stays separate from a notice's stated amount. Copying refreshes the draft and requires another review if its content or sources changed.
+
+Language files live in `apps/api/src/drafts/i18n/`. Adding a validated language file and rebuilding/restarting makes that language available in the selector without changing renderer code. **Human native-speaker review of Hindi is pending**, visibly marked in the UI; use [the review sheet](docs/hindi-template-review.md). This checkout provides preview/copy, not a separate draft approve/edit/dismiss state machine. The patch preserves existing workflow behavior; see [the template contract and scope](docs/phase3-templates.md).
+
+Linking, mismatch/gap detection and alerts use deterministic rules/templates. Search returns keyword excerpts and source links. No LLM supplies extracted fields, links, action wording, drafts or search answers.
 
 BullMQ jobs contain identifiers, not document bodies. Workers run in the API process and retry transient failures with bounded backoff. Daily actions rebuild at **06:00 Asia/Kolkata** while API/Redis are running; Google sync is explicitly requested.
 
@@ -188,7 +192,8 @@ Routes use `/api`, the authenticated httpOnly cookie and CSRF protection for mut
 | `GET /documents/:id` | Current fields/versions, evidence positions and original link |
 | `PATCH /documents/:id/fields` | Corrections/review and optional rule-learning metadata |
 | `POST /documents/:id/reprocess` | Retry a current source/correction revision |
-| `GET /documents/:id/drafts?kind=...&language=...` | Local renewal/checklist/parent template |
+| `GET /documents/:id/drafts?kind=...&language=...` | Local renewal/checklist/parent/payment template and source metadata |
+| `GET /documents/drafts/languages` | Installed template languages and human-review status |
 | `GET/PATCH /privacy/settings` | Fixed no-AI policy, storage disclosures and sender domains |
 | `GET /correction-rules`, `GET /correction-rules/audit` | Reusable labels and lifecycle/application history |
 | `DELETE /correction-rules/:id` | Delete an owned rule |

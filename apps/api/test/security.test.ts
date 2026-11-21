@@ -108,6 +108,8 @@ describe('privacy, input and Indian formatting', () => {
   });
 
   it('rejects unsafe database TLS settings and production cookie settings without disclosing secrets', () => {
+    expect(() => validateEnv({ ...values, DATABASE_URL: 'not-a-database-url' })).toThrow('DATABASE_URL');
+    expect(() => validateEnv({ ...values, WEB_ORIGIN: 'not-an-origin' })).toThrow('WEB_ORIGIN');
     expect(() => validateEnv({ ...values, DATABASE_URL: 'postgresql://person:secret-password@db.example.com:5432/postgres' })).toThrow('loopback');
     expect(() => validateEnv({ ...values, DATABASE_URL: `${values.DATABASE_URL}?sslmode=no-verify` })).toThrow('SSL');
     expect(() => validateEnv({ ...values, NODE_ENV: 'production' })).toThrow('secure cookies');

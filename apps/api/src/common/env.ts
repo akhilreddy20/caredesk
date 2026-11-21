@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 const secureOrigin = z.string().url().refine((value) => {
+  if (!URL.canParse(value)) return false;
   const url = new URL(value);
   return ['http:', 'https:'].includes(url.protocol) && url.pathname === '/' && !url.search && !url.hash && !url.username && !url.password;
 }, 'Must be an http(s) origin without a path').transform((value) => new URL(value).origin);
@@ -9,10 +10,10 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3001),
   WEB_ORIGIN: secureOrigin.default('http://localhost:5173'),
   API_ORIGIN: secureOrigin.default('http://localhost:3001'),
-  DATABASE_URL: z.string().url().refine((value) => ['postgres:', 'postgresql:'].includes(new URL(value).protocol)),
+  DATABASE_URL: z.string().url().refine((value) => URL.canParse(value) && ['postgres:', 'postgresql:'].includes(new URL(value).protocol)),
   DATABASE_SSL_MODE: z.enum(['verify-full', 'disable']).default('verify-full'),
   DATABASE_SSL_CA: z.string().optional(),
-  REDIS_URL: z.string().url().refine((value) => ['redis:', 'rediss:'].includes(new URL(value).protocol)),
+  REDIS_URL: z.string().url().refine((value) => URL.canParse(value) && ['redis:', 'rediss:'].includes(new URL(value).protocol)),
   GOOGLE_CLIENT_ID: z.string().min(5).refine((value) => !value.startsWith('replace-'), 'Provide a real Google OAuth client ID'),
   GOOGLE_CLIENT_SECRET: z.string().min(5).refine((value) => !value.startsWith('replace-'), 'Provide a real Google OAuth client secret'),
   GOOGLE_REDIRECT_URI: z.string().url(),

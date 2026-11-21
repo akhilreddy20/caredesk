@@ -86,6 +86,14 @@ describe('Google login and cookie session security', () => {
 });
 
 describe('privacy, input and Indian formatting', () => {
+  it('configures processing without model keys and ignores obsolete provider settings', () => {
+    const configured = validateEnv({ ...values, ANTHROPIC_API_KEY: 'obsolete-synthetic', VOYAGE_API_KEY: 'obsolete-synthetic' });
+    expect(configured.EXTRACT_MAX_INPUT_CHARS).toBe(40000);
+    expect(configured).not.toHaveProperty('ANTHROPIC_API_KEY');
+    expect(configured).not.toHaveProperty('VOYAGE_API_KEY');
+    expect(() => validateEnv({ ...values, EXTRACT_MAX_INPUT_CHARS: '0' })).toThrow('EXTRACT_MAX_INPUT_CHARS');
+  });
+
   it('masks Aadhaar, PAN and contextual policy identifiers in filenames and subjects', () => {
     const masked = maskSensitiveText('Aadhaar_1234_5678_9012 PAN_ABCDE1234F policy no: LIC-123456789.pdf');
     expect(masked).not.toContain('1234_5678');

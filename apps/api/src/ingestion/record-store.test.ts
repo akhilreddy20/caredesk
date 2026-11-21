@@ -39,6 +39,14 @@ describe('corrected records and short retrieval chunks', () => {
     expect(updated.summary).toBe('The premium has been confirmed by the user.');
     expect(structuredText(updated, true)).not.toContain(updated.summary);
   });
+  it('keeps structural omissions in review even after a human confirms the record', () => {
+    const confirmed = { ...record, confidence: 1 };
+    expect(fieldReviewReasons({ ...confirmed, due_date: null })).toContain('missing_due_date');
+    expect(fieldReviewReasons({ ...confirmed, amount: null })).toContain('missing_amount');
+    expect(fieldReviewReasons({ ...confirmed, doc_type: 'premium_receipt', issue_date: null })).toContain('missing_issue_date');
+    expect(fieldReviewReasons({ ...confirmed, doc_type: 'rc', vehicle_reg: null })).toContain('missing_vehicle_reg');
+    expect(fieldReviewReasons({ ...confirmed, coverage_start_date: '2027-01-01' })).toContain('date_order_conflict');
+  });
   it('bounds and redacts chunks without accidentally truncating every chunk to metadata length', () => {
     const chunks = splitChunks('Policy number: 12/AB/004321\nAadhaar: 1234 5678 9012\n' + 'Readable content. '.repeat(500), 'source', 3);
     expect(chunks).toHaveLength(3);

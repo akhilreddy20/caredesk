@@ -24,18 +24,12 @@ const envSchema = z.object({
   COOKIE_SECURE: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
   SESSION_TTL_SECONDS: z.coerce.number().int().min(300).max(604800).default(604800),
   GOOGLE_DOWNLOAD_MAX_BYTES: z.coerce.number().int().min(1024).max(52428800).default(20971520),
-  ANTHROPIC_API_KEY: z.string().trim().optional(),
-  ANTHROPIC_MODEL: z.string().min(1).default('claude-sonnet-4-6'),
-  VOYAGE_API_KEY: z.string().trim().optional(),
-  EMBEDDING_MODEL: z.string().min(1).default('voyage-3.5'),
-  LLM_MAX_INPUT_CHARS: z.coerce.number().int().min(1500).max(100000).default(40000),
-  LLM_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(60000),
+  EXTRACT_MAX_INPUT_CHARS: z.coerce.number().int().min(1500).max(100000).default(40000),
   WORKER_ENABLED: z.enum(['true', 'false']).default('true').transform((value) => value === 'true'),
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(2),
   SYNC_MAX_ITEMS_PER_SOURCE: z.coerce.number().int().min(1).max(10000).default(1000),
   PERSON_MATCH_THRESHOLD: z.coerce.number().min(0.7).max(1).default(0.82),
   PERSON_MATCH_MARGIN: z.coerce.number().min(0).max(0.3).default(0.06),
-  SEARCH_MIN_SIMILARITY: z.coerce.number().min(0).max(1).default(0.35),
 }).superRefine((env, ctx) => {
   if (env.GOOGLE_REDIRECT_URI !== `${env.API_ORIGIN}/api/auth/google/callback`) {
     ctx.addIssue({ code: 'custom', path: ['GOOGLE_REDIRECT_URI'], message: 'Must equal API_ORIGIN + /api/auth/google/callback' });

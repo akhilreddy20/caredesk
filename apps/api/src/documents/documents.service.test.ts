@@ -7,7 +7,7 @@ import type { RecordStoreService } from '../ingestion/record-store.service';
 import type { LinkingService } from '../linking/linking.service';
 import { DocumentsService } from './documents.service';
 
-function setup() {
+function setup(unprocessed = false) {
   const fields: ExtractionOutput = {
     doc_type: 'health_insurance', person_name: 'Ramesh Kumar', provider: 'Star Health', reference_last4: '1234',
     amount: { value: 18000, currency: 'INR' }, issue_date: '2025-12-15', expiry_date: '2026-12-14', due_date: null,
@@ -19,18 +19,22 @@ function setup() {
   };
   const record = {
     id: 'item', user_id: 'owner', title: 'Policy', mime_type: 'application/pdf', source_type: 'drive',
-    external_link: 'https://drive.google.com/file/d/item/view', status: 'done', modified_at: new Date('2026-11-20'),
+    external_link: 'https://drive.google.com/file/d/item/view', status: unprocessed ? 'failed' : 'done', modified_at: new Date('2026-11-20'),
     created_at: new Date('2026-11-20'), processed_at: new Date('2026-11-20'), content_version: 'version-one',
-    processed_version: 'version-one', correction_version: 3, in_scope: true, review_reasons: [], failure_reason: null,
-    extraction_id: 'extraction', member_id: 'dad', fields, covered_member_ids: ['dad'], assignment_score: '1',
+    processed_version: unprocessed ? null : 'version-one', correction_version: 3, in_scope: true, review_reasons: [] as string[], failure_reason: null,
+    extraction_id: unprocessed ? null : 'extraction', member_id: 'dad', fields: unprocessed ? null : fields, covered_member_ids: ['dad'], assignment_score: '1',
     assignment_reason: 'Exact family alias match.', manual_overrides: {}, updated_at: new Date('2026-11-20'),
   };
   const query = vi.fn(async (sql: string, values: unknown[]) => {
     if (sql.includes('FROM links')) return { rows: [] };
     return { rows: values[0] === 'item' && values[1] === 'owner' ? [record] : [] };
   });
-  const persist = vi.fn(async (input: { fields: ExtractionOutput; manualOverrides?: Partial<ExtractionOutput> }) => {
+  const persist = vi.fn(async (input: { fields: ExtractionOutput; manualOverrides?: Partial<ExtractionOutput>; reviewReasons?: string[] }) => {
     record.fields = input.fields;
+    record.extraction_id ??= 'manual-extraction';
+    record.processed_version = record.content_version;
+    record.review_reasons = input.reviewReasons ?? [];
+    record.status = record.review_reasons.length ? 'needs_review' : 'done';
     record.manual_overrides = input.manualOverrides ?? {};
     record.correction_version += 1;
     return true;
@@ -46,6 +50,57 @@ function setup() {
 }
 
 describe('document ownership and correction consistency', () => {
+  it('creates a manually confirmed record for an unreadable synced item without an extraction', async () => {
+    const { service, persist, linking, actions } = setup(true);
+    const result = await service.correct('owner', 'item', {
+      doc_type: 'health_insurance', person_name: 'Ramesh Kumar', provider: 'Star Health',
+      expiry_date: '2027-11-21', reference_last4: '1234', reviewed: true,
+    }, 3);
+    expect(result.extraction?.fields).toMatchObject({ doc_type: 'health_insurance', person_name: 'Ramesh Kumar', expiry_date: '2027-11-21', confidence: 1 });
+    expect(result.extraction?.fields.evidence).toContainEqual({ field: 'expiry_date', quote: 'User correction: expiry_date=2027-11-21' });
+    const saved = persist.mock.calls[0]?.[0];
+    expect(saved?.manualOverrides).not.toHaveProperty('reviewed');
+    expect(saved?.reviewReasons).toEqual([]);
+    expect(linking.rebuild).toHaveBeenCalledWith('owner');
+    expect(actions.rebuild).toHaveBeenCalledWith('owner');
+  });
+
+  it.each([{ doc_type: 'health_insurance' }, { reviewed: true }])('requires document type and explicit confirmation for an initial manual record', async (input) => {
+    const { service, persist } = setup(true);
+    await expect(service.correct('owner', 'item', input)).rejects.toMatchObject({ status: 400 });
+    expect(persist).not.toHaveBeenCalled();
+  });
+
+  it('keeps parser warnings until a person explicitly confirms review', async () => {
+    const { service, record, persist } = setup();
+    record.review_reasons = ['manual_entry_required', 'ambiguous_expiry_date', 'source_changed_after_manual_review', 'person_unmatched'];
+    await service.correct('owner', 'item', { expiry_date: '2027-11-21' });
+    expect(persist.mock.calls[0]?.[0].reviewReasons).toEqual(['manual_entry_required', 'ambiguous_expiry_date', 'source_changed_after_manual_review']);
+    await service.correct('owner', 'item', { reviewed: true });
+    expect(persist.mock.calls[1]?.[0].reviewReasons).toEqual([]);
+    expect(persist.mock.calls[1]?.[0].fields.confidence).toBe(1);
+  });
+
+  it.each(['pending', 'processing'])('rejects manual initial entry while a %s source is unstable', async (status) => {
+    const { service, record, persist } = setup(true);
+    record.status = status;
+    await expect(service.correct('owner', 'item', { doc_type: 'other', reviewed: true })).rejects.toMatchObject({ status: 409 });
+    expect(persist).not.toHaveBeenCalled();
+  });
+
+  it('rejects manual initial entry for a source outside the selected scope', async () => {
+    const { service, record, persist } = setup(true);
+    record.in_scope = false;
+    await expect(service.correct('owner', 'item', { doc_type: 'other', reviewed: true })).rejects.toMatchObject({ status: 409 });
+    expect(persist).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid calendar dates even when review is confirmed', async () => {
+    const { service, persist } = setup(true);
+    await expect(service.correct('owner', 'item', { doc_type: 'health_insurance', expiry_date: '2026-02-31', reviewed: true })).rejects.toMatchObject({ status: 400 });
+    expect(persist).not.toHaveBeenCalled();
+  });
+
   it('does not expose or modify documents owned by another account', async () => {
     const { service, persist } = setup();
     await expect(service.get('another-owner', 'item')).rejects.toMatchObject({ status: 404 });
@@ -67,6 +122,16 @@ describe('document ownership and correction consistency', () => {
     }));
     expect(linking.rebuild).toHaveBeenCalledWith('owner');
     expect(actions.rebuild).toHaveBeenCalledWith('owner');
+  });
+
+  it('supports a manually confirmed coverage start with explicit correction evidence', async () => {
+    const { service, persist } = setup();
+    const result = await service.correct('owner', 'item', { coverage_start_date: '2026-11-01', reviewed: true }, 3);
+    expect(result.extraction?.fields.coverage_start_date).toBe('2026-11-01');
+    expect(result.extraction?.fields.evidence).toContainEqual({
+      field: 'coverage_start_date', quote: 'User correction: coverage_start_date=2026-11-01',
+    });
+    expect(persist.mock.calls[0]?.[0].manualOverrides).toMatchObject({ coverage_start_date: '2026-11-01', confidence: 1 });
   });
 
   it('redacts sensitive identifiers supplied through corrected prose before persistence', async () => {

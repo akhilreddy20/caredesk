@@ -1,5 +1,4 @@
 import { BadRequestException, HttpException, Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { DatabaseService } from '../common/database.service';
 import { QueueService } from '../common/queue.service';
 import { SourcesService } from '../sources/sources.service';
@@ -20,7 +19,6 @@ export interface FullSyncResponse {
 export class SyncService {
   constructor(
     @Inject(DatabaseService) private readonly db: DatabaseService,
-    @Inject(ConfigService) private readonly config: ConfigService,
     @Inject(SourcesService) private readonly sources: SourcesService,
     @Inject(IngestionService) private readonly inventory: IngestionService,
     @Inject(QueueService) private readonly queue: QueueService,
@@ -30,9 +28,6 @@ export class SyncService {
   ) {}
 
   async sync(userId: string): Promise<FullSyncResponse> {
-    if (!this.config.get<string>('ANTHROPIC_API_KEY') || !this.config.get<string>('VOYAGE_API_KEY')) {
-      throw new ServiceUnavailableException('Set ANTHROPIC_API_KEY and VOYAGE_API_KEY before starting document processing.');
-    }
     if (!await this.queue.isReady()) throw new ServiceUnavailableException('Redis is unavailable. Start Redis and retry sync.');
     const sources = await this.sources.list(userId);
     if (!sources.length) throw new BadRequestException('Select a Drive folder or Gmail query before syncing.');

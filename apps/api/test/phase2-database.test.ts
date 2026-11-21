@@ -13,6 +13,7 @@ const DOC_TYPES = [
 let database: PGlite;
 let phase1Sql: string;
 let phase2Sql: string;
+let modelFreeSql: string;
 
 async function insertId(sql: string, values: unknown[] = [], db = database): Promise<string> {
   const result = await db.query<{ id: string }>(`${sql} RETURNING id`, values);
@@ -54,7 +55,7 @@ async function graph() {
   [memberId, ['Ramesh Kumar', 'Sunita Kumar'], JSON.stringify({ provider: 'Corrected synthetic insurer' }), extractionId]);
   await database.query(`UPDATE items SET content_version='v1',processed_version='v1',queued_version='v1',
     status='done',email_excerpt='Synthetic bounded excerpt',email_sender='synthetic@example.test' WHERE id=$1`, [itemId]);
-  await insertId("INSERT INTO chunks(item_id,content,idx,embedding_model,origin) VALUES($1,'Short synthetic corrected evidence',0,'synthetic-1024','correction')", [itemId]);
+  await insertId("INSERT INTO chunks(item_id,content,idx,origin) VALUES($1,'Short synthetic corrected evidence',0,'correction')", [itemId]);
   const itemLinkId = await insertId(`INSERT INTO links(user_id,from_item_id,to_item_id,relation,score,reason,conflicts)
     VALUES($1,$2,$3,'receipt_for',0.99,'Synthetic matching reference',$4::jsonb)`,
   [userId, relatedItemId, itemId, JSON.stringify([{ kind: 'amount', itemIds: [relatedItemId, itemId], left: 100, right: 120, detail: 'Synthetic difference' }])]);
@@ -63,27 +64,54 @@ async function graph() {
   const actionId = await insertId(`INSERT INTO action_items(user_id,member_id,kind,severity,title,detail,title_en,detail_en,
     title_hi,detail_hi,suggested_next_step,suggested_next_step_hi,translation_status,translation_fingerprint,evidence_item_ids,dedupe_key)
     VALUES($1,$2,'mismatch','warn','Synthetic difference','Review the synthetic evidence','Synthetic difference','Review the synthetic evidence',
-    'अंतर','दस्तावेज़ जाँचें','Confirm the amount','राशि जाँचें','generated','synthetic-fingerprint',$3,$4)`,
+    'अंतर','दस्तावेज़ जाँचें','Confirm the amount','राशि जाँचें','template','synthetic-fingerprint',$3,$4)`,
   [userId, memberId, [itemId, relatedItemId], randomUUID()]);
   await insertId("INSERT INTO notifications(user_id,action_item_id,channel) VALUES($1,$2,'email')", [userId, actionId]);
   return { userId, sourceId, memberId, secondMemberId, itemId, relatedItemId, extractionId, itemLinkId, memberLinkId, actionId };
 }
 
 beforeAll(async () => {
-  [phase1Sql, phase2Sql] = await Promise.all([
+  [phase1Sql, phase2Sql, modelFreeSql] = await Promise.all([
     readFile(new URL('../../../supabase/migrations/0001_caredesk_phase1.sql', import.meta.url), 'utf8'),
     readFile(new URL('../../../supabase/migrations/0002_processing_actions.sql', import.meta.url), 'utf8'),
+    readFile(new URL('../../../supabase/migrations/0003_model_free_processing.sql', import.meta.url), 'utf8'),
   ]);
   database = new PGlite({ extensions: { vector } });
   await database.exec('CREATE ROLE anon; CREATE ROLE authenticated;');
   // Apply the original SQL, in the same transaction boundaries as the migration runner.
   await database.exec(`BEGIN;\n${phase1Sql}\nCOMMIT;`);
   await database.exec(`BEGIN;\n${phase2Sql}\nCOMMIT;`);
+  await database.exec(`BEGIN;\n${modelFreeSql}\nCOMMIT;`);
 });
 beforeEach(async () => { await database.exec('TRUNCATE TABLE public.users CASCADE;'); });
 afterAll(async () => { await database?.close(); });
 
 describe('Phase 2 migrations on actual PostgreSQL', () => {
+  it('removes embeddings while preserving existing facts, human corrections, chunks and handled decisions', async () => {
+    const previous = new PGlite({ extensions: { vector } });
+    try {
+      await previous.exec(`BEGIN;\n${phase1Sql}\n${phase2Sql}\nCOMMIT;`);
+      const owner = await user(previous);
+      const selected = await source(owner, 'drive', previous);
+      const record = await item(owner, selected, 'drive', previous);
+      const extracted = await extraction(owner, record, 'health_insurance', [], previous);
+      await previous.query('UPDATE extractions SET fields=$2::jsonb,manual_overrides=$3::jsonb WHERE id=$1',
+        [extracted, JSON.stringify({ expiry_date: '2027-12-31' }), JSON.stringify({ expiry_date: '2027-12-31' })]);
+      await previous.query("INSERT INTO chunks(item_id,content,idx,origin,embedding_model,embedding) VALUES($1,'Human corrected expiry',0,'correction','old-model',$2)",
+        [record, JSON.stringify([1, ...Array<number>(1023).fill(0)])]);
+      const action = await insertId(`INSERT INTO action_items(user_id,kind,severity,title,detail,status,handled_at,dedupe_key,translation_status)
+        VALUES($1,'expiring','warn','Old wording','Old detail','handled',now(),'preserved-decision','generated')`, [owner], previous);
+      const facts = (await previous.query('SELECT id,item_id,fields,manual_overrides FROM extractions')).rows;
+      const decisions = (await previous.query('SELECT id,status,handled_at,dedupe_key,evidence_item_ids FROM action_items')).rows;
+      await previous.exec(`BEGIN;\n${modelFreeSql}\nCOMMIT;`);
+      expect((await previous.query('SELECT id,item_id,fields,manual_overrides FROM extractions')).rows).toEqual(facts);
+      expect((await previous.query('SELECT id,status,handled_at,dedupe_key,evidence_item_ids FROM action_items')).rows).toEqual(decisions);
+      expect((await previous.query('SELECT content,origin,idx FROM chunks')).rows).toEqual([{ content: 'Human corrected expiry', origin: 'correction', idx: 0 }]);
+      await expect(previous.query("UPDATE action_items SET translation_status='template' WHERE id=$1", [action])).resolves.toBeDefined();
+      expect((await previous.query("SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='chunks' AND column_name='embedding'")).rows).toEqual([]);
+    } finally { await previous.close(); }
+  });
+
   it('preserves Phase 1 identities, metadata, aliases, and source settings while upgrading document types', async () => {
     const legacy = new PGlite({ extensions: { vector } });
     try {
@@ -292,33 +320,27 @@ describe('Phase 2 ownership and deletion boundaries', () => {
 });
 
 describe('Phase 2 search indexes and browser database isolation', () => {
-  it('keeps usable HNSW and GIN indexes and refreshes the generated full-text vector after a correction', async () => {
+  it('removes model embeddings, retains indexed keyword search, and refreshes keywords after a correction', async () => {
     const owner = await user();
     const drive = await source(owner);
     const document = await item(owner, drive);
-    const firstVector = [1, ...Array<number>(1023).fill(0)];
-    const secondVector = [0, 1, ...Array<number>(1022).fill(0)];
-    await database.query(`INSERT INTO chunks(item_id,content,embedding,idx,embedding_model,origin)
-      VALUES($1,'Renewal premium notice',$2,0,'synthetic-1024','source'),($1,'Vehicle registration evidence',$3,1,'synthetic-1024','extraction')`,
-    [document, JSON.stringify(firstVector), JSON.stringify(secondVector)]);
+    await database.query(`INSERT INTO chunks(item_id,content,idx,origin)
+      VALUES($1,'Renewal premium notice',0,'source'),($1,'Vehicle registration evidence',1,'extraction')`, [document]);
     const indexes = await database.query<{ name: string; method: string; valid: boolean }>(`
       SELECT c.relname AS name,a.amname AS method,i.indisvalid AS valid
       FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid JOIN pg_am a ON a.oid=c.relam
       WHERE c.relname IN('chunks_embedding_hnsw_idx','chunks_search_gin_idx') ORDER BY c.relname`);
     expect(indexes.rows).toEqual([
-      { name: 'chunks_embedding_hnsw_idx', method: 'hnsw', valid: true },
       { name: 'chunks_search_gin_idx', method: 'gin', valid: true },
     ]);
-    expect((await database.query(`SELECT idx FROM chunks ORDER BY embedding OPERATOR(extensions.<=>) $1::extensions.vector LIMIT 1`,
-      [JSON.stringify(firstVector)])).rows).toEqual([{ idx: 0 }]);
+    expect((await database.query(`SELECT column_name FROM information_schema.columns
+      WHERE table_schema='public' AND table_name='chunks' AND column_name IN('embedding','embedding_model')`)).rows).toEqual([]);
     expect((await database.query("SELECT idx FROM chunks WHERE search_vector @@ plainto_tsquery('simple',$1)", ['renewal premium'])).rows)
       .toEqual([{ idx: 0 }]);
     await database.query("UPDATE chunks SET content='User correction confirmed expiry',origin='correction' WHERE item_id=$1 AND idx=0", [document]);
     expect((await database.query("SELECT idx FROM chunks WHERE search_vector @@ plainto_tsquery('simple','renewal')")).rows).toEqual([]);
     expect((await database.query("SELECT idx,origin FROM chunks WHERE search_vector @@ plainto_tsquery('simple','confirmed expiry')")).rows)
       .toEqual([{ idx: 0, origin: 'correction' }]);
-    await expect(database.query("INSERT INTO chunks(item_id,content,embedding,idx) VALUES($1,'Invalid vector',$2,2)",
-      [document, JSON.stringify(firstVector.slice(0, 1023))])).rejects.toThrow(/1024|dimensions/);
     await expect(database.query('INSERT INTO chunks(item_id,content,idx) VALUES($1,$2,2)', [document, 'x'.repeat(2001)]))
       .rejects.toMatchObject({ code: '23514' });
   });

@@ -4,10 +4,9 @@ import { extractionOutputSchema, type ActionItem, type FamilyMember, type Langua
 import type { PoolClient, QueryResultRow } from 'pg';
 import { z } from 'zod';
 import { DatabaseService } from '../common/database.service';
-import { JsonLlmService } from '../extraction/json-llm.service';
 import type { LinkDocument, ProposedLink } from '../linking/linking.rules';
 import { generateActions, indianToday, type ActionCandidate } from './action-rules';
-import { actionFingerprint, translateAction, type ActionTranslation } from './action-translations';
+import { LEGACY_ACTION_TEXT, renderActionText, type ActionTranslation } from './action-translations';
 import type { ActionsQuery, UpdateActionBody } from './actions.dto';
 
 interface MemberRow extends QueryResultRow {
@@ -28,13 +27,13 @@ interface ActionRow extends QueryResultRow {
   title_hi: string | null; detail_hi: string | null; suggested_next_step: string; suggested_next_step_hi: string;
   due_date: string | null; evidence_item_ids: string[]; status: ActionItem['status'];
   handled_at: Date | string | null; snoozed_until: Date | string | null; resolved_at: Date | string | null;
-  dedupe_key: string; translation_fingerprint: string | null; translation_status: 'pending' | 'generated';
+  dedupe_key: string; translation_fingerprint: string | null; translation_status: 'pending' | 'generated' | 'template';
   updated_at: Date | string;
 }
 export interface ActionView extends ActionItem {
   suggestedNextStep: string;
   translations: { en: { title: string; detail: string; suggestedNextStep: string }; hi: { title: string; detail: string; suggestedNextStep: string } };
-  translationStatus: 'pending' | 'generated';
+  translationStatus: 'pending' | 'template';
   snoozedUntil: string | null;
   resolvedAt: string | null;
   updatedAt: string;
@@ -59,7 +58,7 @@ const iso = (value: string | Date | null) => value ? new Date(value).toISOString
 export class ActionsService {
   private readonly rebuilding = new Map<string, Promise<void>>();
 
-  constructor(@Inject(DatabaseService) private readonly db: DatabaseService, @Inject(JsonLlmService) private readonly llm: JsonLlmService) {}
+  constructor(@Inject(DatabaseService) private readonly db: DatabaseService) {}
 
   /** The sync worker and the daily schedule both call the same idempotent rules. */
   async rebuild(userId: string, today = indianToday()): Promise<void> {
@@ -88,7 +87,7 @@ export class ActionsService {
        FROM links WHERE user_id=$1 ORDER BY from_item_id,to_item_id,to_member_id,relation`, [userId],
     );
     const pendingResult = await client.query<{ count: number }>(
-      `SELECT ((SELECT count(*) FROM items WHERE user_id=$1 AND in_scope AND status IN('pending','processing'))
+      `SELECT ((SELECT count(*) FROM items WHERE user_id=$1 AND in_scope AND status IN('pending','processing','failed','needs_review'))
         + (SELECT count(*) FROM sources WHERE user_id=$1 AND (last_inventory_at IS NULL OR sync_error IS NOT NULL)))::int AS count`, [userId],
     );
     const members: FamilyMember[] = family.rows.map((row) => ({
@@ -115,34 +114,17 @@ export class ActionsService {
     return { ...data, fingerprint: createHash('sha256').update(JSON.stringify(data)).digest('hex') };
   }
 
-  private cached(candidate: ActionCandidate, row: ActionRow | undefined): ActionTranslation | null {
-    if (!row || row.translation_status !== 'generated' || row.translation_fingerprint !== actionFingerprint(candidate)
-      || !row.title_en || !row.detail_en || !row.title_hi || !row.detail_hi || !row.suggested_next_step || !row.suggested_next_step_hi) return null;
-    return {
-      en: { title: row.title_en, detail: row.detail_en, suggestedNextStep: row.suggested_next_step },
-      hi: { title: row.title_hi, detail: row.detail_hi, suggestedNextStep: row.suggested_next_step_hi },
-      fingerprint: row.translation_fingerprint, status: 'generated',
-    };
-  }
-
   private async rebuildSnapshot(userId: string, today: string): Promise<void> {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const read = await this.db.withTransaction(async (client) => {
         await this.lock(client, userId);
         const snapshot = await this.snapshot(client, userId);
-        const existing = await client.query<ActionRow>(`SELECT ${COLUMNS} FROM action_items WHERE user_id=$1`, [userId]);
-        return { snapshot, existing: new Map(existing.rows.map((row) => [row.dedupe_key, row])) };
+        return { snapshot };
       });
       const candidates = generateActions({ userId, ...read.snapshot, today, deferGaps: read.snapshot.pending > 0 });
-      const translated: Array<{ candidate: ActionCandidate; translation: ActionTranslation }> = [];
-      // Keep network work outside transactions. The second snapshot rejects a
-      // stale result if ingestion, corrections or family edits finished meanwhile.
-      for (let offset = 0; offset < candidates.length; offset += 3) {
-        const batch = await Promise.all(candidates.slice(offset, offset + 3).map(async (candidate) => ({
-          candidate, translation: this.cached(candidate, read.existing.get(candidate.dedupeKey)) ?? await translateAction(candidate, this.llm),
-        })));
-        translated.push(...batch);
-      }
+      // Always use authored templates, including for records previously phrased
+      // by a provider. The second snapshot guards concurrent source corrections.
+      const translated = candidates.map((candidate) => ({ candidate, translation: renderActionText(candidate) }));
       const committed = await this.db.withTransaction(async (client) => {
         await this.lock(client, userId);
         const current = await this.snapshot(client, userId);
@@ -190,11 +172,12 @@ export class ActionsService {
   }
 
   private toPublic(row: ActionRow, language: Language): ActionView {
-    const en = { title: row.title_en ?? row.title, detail: row.detail_en ?? row.detail, suggestedNextStep: row.suggested_next_step };
-    const hi = { title: row.title_hi ?? en.title, detail: row.detail_hi ?? en.detail, suggestedNextStep: row.suggested_next_step_hi || en.suggestedNextStep };
+    const template = row.translation_status === 'template';
+    const en = template ? { title: row.title_en ?? row.title, detail: row.detail_en ?? row.detail, suggestedNextStep: row.suggested_next_step } : LEGACY_ACTION_TEXT.en;
+    const hi = template ? { title: row.title_hi ?? en.title, detail: row.detail_hi ?? en.detail, suggestedNextStep: row.suggested_next_step_hi || en.suggestedNextStep } : LEGACY_ACTION_TEXT.hi;
     return {
       id: row.id, userId: row.user_id, memberId: row.member_id, kind: row.kind, severity: row.severity,
-      ...(language === 'hi' ? hi : en), translations: { en, hi }, translationStatus: row.translation_status,
+      ...(language === 'hi' ? hi : en), translations: { en, hi }, translationStatus: template ? 'template' : 'pending',
       dueDate: row.due_date, evidenceItemIds: row.evidence_item_ids, status: row.status, handledAt: iso(row.handled_at),
       snoozedUntil: iso(row.snoozed_until), resolvedAt: iso(row.resolved_at), dedupeKey: row.dedupe_key, updatedAt: iso(row.updated_at)!,
     };

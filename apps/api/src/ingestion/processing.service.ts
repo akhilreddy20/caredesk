@@ -65,7 +65,10 @@ export class ProcessingService {
         // Full text remains local to this stack frame. RecordStore accepts only the
         // excerpt for Gmail, even if a future caller accidentally passes sourceText.
       } else {
-        const bytes = await this.drive.downloadFile(job.userId, item.external_id);
+        // Images cannot be read in the model-free pipeline. Metadata and the
+        // Drive link are sufficient to create a manual-review record.
+        const bytes = ['image/jpeg', 'image/png'].includes(item.mime_type)
+          ? Buffer.alloc(0) : await this.drive.downloadFile(job.userId, item.external_id);
         stage = 'read';
         const read = await readDriveContent(bytes, item.mime_type, item.title);
         sourceText = read.sourceText;
@@ -78,7 +81,9 @@ export class ProcessingService {
       stage = 'store';
       const saved = await this.records.persist({
         userId: job.userId, itemId: item.id, contentVersion: job.version, correctionVersion: item.correction_version,
-        fields, reviewReasons: [...extracted.reviewReasons.filter((reason) => !['low_confidence', 'missing_expiry_date', 'date_order_conflict'].includes(reason)), ...readWarnings], sourceType: item.source_type,
+        fields, reviewReasons: [...extracted.reviewReasons.filter((reason) => !['low_confidence', 'missing_expiry_date', 'date_order_conflict'].includes(reason)), ...readWarnings,
+          ...(Object.keys(overrides).length > 0 && item.processed_version !== null && item.processed_version !== item.content_version
+            ? ['source_changed_after_manual_review'] : [])], sourceType: item.source_type,
         sourceText: item.source_type === 'drive' ? sourceText : undefined, manualOverrides: overrides, ...(email ? { email } : {}),
       });
       if (!saved) {
@@ -94,13 +99,11 @@ export class ProcessingService {
       await this.actions.rebuild(job.userId);
       return { itemId: item.id, outcome: 'processed' };
     } catch (error) {
-      const invalidJson = error && typeof error === 'object' && 'code' in error && error.code === 'invalid_llm_output';
       const reasons: Record<string, string> = {
         fetch: 'The source could not be fetched. Check the Google connection and file access, then retry sync.',
         read: 'Document text could not be read. Check the file format or export the document as an unlocked PDF.',
-        extract: invalidJson ? 'Extraction did not pass JSON, schema, or evidence checks after two attempts. Review the source and retry.'
-          : 'Extraction failed. Check the language model key, model access, and source readability, then retry sync.',
-        store: 'The record or its embeddings could not be saved. Check the embedding service and database, then retry sync.',
+        extract: 'Document parsing failed. Open the original source and enter or review its fields manually.',
+        store: 'The record or its search excerpts could not be saved. Check the database, then retry sync.',
         link: 'The extracted record was saved, but follow-up linking or action generation failed. Retry sync.',
       };
       const reason = reasons[stage] ?? 'Document processing failed. Retry sync.';

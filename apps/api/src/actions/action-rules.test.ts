@@ -70,6 +70,7 @@ describe('expiry and overdue action rules', () => {
   it('does not treat unknown expiry, blurry scans, failed jobs or a different owner as evidence', () => {
     const result = actions([
       doc('unknown', { expiry_date: null }), doc('blur', { confidence: 0.69 }),
+      doc('unreviewed', {}, { status: 'needs_review' }),
       doc('failed', {}, { status: 'failed' }), doc('other', {}, { userId: 'another-user' }),
     ]);
     expect(result).toEqual([]);
@@ -80,6 +81,10 @@ describe('premium due actions and payment cycles', () => {
   const policy = doc('policy', { expiry_date: '2027-03-01' });
   const notice = doc('notice', { doc_type: 'renewal_notice', issue_date: '2026-11-01', expiry_date: null, due_date: '2026-11-25' }, { sourceType: 'gmail' });
   const receipt = doc('receipt', { doc_type: 'premium_receipt', issue_date: '2026-11-10', expiry_date: null }, { sourceType: 'gmail' });
+
+  it('does not create a payment claim from a record still waiting for manual review', () => {
+    expect(actions([{ ...notice, status: 'needs_review' }]).some((action) => action.kind === 'payment_due')).toBe(false);
+  });
 
   it('includes the amount, Indian date, notice evidence and suggested next step', () => {
     const result = actions([policy, notice], { members: [father] }).find((action) => action.kind === 'payment_due')!;
@@ -153,6 +158,19 @@ describe('coverage gaps and action priority', () => {
       { ...floater, fields: { ...floater.fields, expiry_date: null } },
       { ...floater, fields: { ...floater.fields, issue_date: '2026-12-01' } },
     ]) expect(actions([candidate], { members: [father, mother] }).filter((action) => action.kind === 'missing')).toHaveLength(2);
+  });
+
+  it('does not treat an issued policy as current coverage before its explicit coverage start', () => {
+    const future = doc('future-cover', {
+      issue_date: '2026-11-15', coverage_start_date: '2027-01-01', expiry_date: '2027-12-31',
+    });
+    expect(currentCoverage(future, TODAY)).toBe(false);
+    expect(actions([future], { members: [father] }).filter((action) => action.kind === 'missing')).toHaveLength(1);
+    expect(currentCoverage(future, '2027-01-01')).toBe(true);
+    // A documented effective date takes precedence over a later paperwork issue date.
+    expect(currentCoverage(doc('effective', {
+      issue_date: '2026-12-01', coverage_start_date: '2026-11-01', expiry_date: '2027-10-31',
+    }), TODAY)).toBe(true);
   });
 
   it('creates one insurance and one PUC gap per normalized registration, even with duplicate RC files', () => {

@@ -50,6 +50,13 @@ describe('family coverage overview', () => {
     expect(documentCoverage(document({ expiry_date: '2026-11-20' }), '2026-11-21')).toBe('expired');
   });
 
+  it('uses explicit coverage start rather than issuance to determine whether cover has begun', () => {
+    const future = document({ issue_date: '2026-11-15', coverage_start_date: '2027-01-01', expiry_date: '2027-12-31' });
+    expect(documentCoverage(future, '2026-11-21')).toBe('review');
+    expect(documentCoverage(future, '2027-01-01')).toBe('active');
+    expect(documentCoverage(document({ issue_date: '2026-12-01', coverage_start_date: '2026-11-01' }), '2026-11-21')).toBe('active');
+  });
+
   it('requires review for absent expiry, uncertain scans, and obsolete source revisions', () => {
     for (const doc of [document({ expiry_date: null }), document({ confidence: 0.69 }),
       document({}, { current: false }), document({}, { status: 'needs_review' }),
@@ -76,6 +83,21 @@ describe('family coverage overview', () => {
     ]);
     expect(overview.groups.find((group) => group.docType === 'motor_insurance')).toMatchObject({ required: true, coverageStatus: 'missing' });
     expect(overview.groups.find((group) => group.docType === 'puc')).toMatchObject({ required: true, coverageStatus: 'missing' });
+  });
+
+  it('marks unresolved inventory as review instead of claiming missing or expired coverage', () => {
+    const incomplete = buildFamilyOverview(mom, [document({ expiry_date: '2025-11-21' })], '2026-11-21', true);
+    expect(incomplete).toMatchObject({ coverageComplete: false, coverageNote: expect.stringContaining('review') });
+    expect(incomplete.groups.find((group) => group.docType === 'health_insurance')?.coverageStatus).toBe('review');
+    const active = buildFamilyOverview(mom, [document()], '2026-11-21', true);
+    expect(active.groups.find((group) => group.docType === 'health_insurance')?.coverageStatus).toBe('active');
+    const empty = buildFamilyOverview(mom, [], '2026-11-21', true);
+    expect(empty.groups.find((group) => group.docType === 'health_insurance')?.coverageStatus).toBe('review');
+  });
+
+  it('defers absent vehicle coverage when an unreadable connected item might contain it', () => {
+    const overview = buildFamilyOverview(mom, [document({ doc_type: 'rc', vehicle_reg: 'KA01AB1234' })], '2026-11-21', true);
+    expect(overview.vehicleCoverage).toEqual([{ vehicleReg: 'KA01AB1234', motorInsurance: 'review', puc: 'review' }]);
   });
 
   it('does not declare required vehicle coverage from an uncertain RC extraction', () => {

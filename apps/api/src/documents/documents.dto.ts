@@ -1,9 +1,12 @@
 import { extractionOutputSchema } from '@caredesk/shared';
 import { z } from 'zod';
 
+/** The review flag is a transport instruction, never an extracted document field. */
+export const storedFieldsPatchSchema = z.object(extractionOutputSchema.shape).partial().strict();
 /** Dates are validated again after merge, when their correction evidence is available. */
-export const documentFieldsPatchSchema = z.object(extractionOutputSchema.shape).partial().strict()
-  .refine((value) => Object.keys(value).length > 0, 'Provide at least one field to correct');
+export const documentFieldsPatchSchema = storedFieldsPatchSchema.extend({ reviewed: z.boolean().optional() })
+  .refine((value) => Object.keys(value).some((key) => key !== 'reviewed') || value.reviewed === true,
+    'Provide a field to correct or explicitly confirm review');
 export type DocumentFieldsPatch = z.infer<typeof documentFieldsPatchSchema>;
 
 export function correctionPrecondition(value: string | undefined): number | undefined {

@@ -1,10 +1,8 @@
-# Synthetic Phase 2 fixtures
+# Synthetic CareDesk fixtures
 
-All names, policies, vehicles, dates, amounts, and report contents in this folder are synthetic test data. Email addresses use reserved `.example` domains. These fixtures never represent a connected user's documents.
+Every person, identifier, document, email, and amount in this directory is synthetic. The fixed scenario date is **21/11/2026**. Do not replace these fixtures with private family documents: the evaluator prints their expected and actual fields.
 
-`manifest.json` fixes the rules clock at **21 November 2026** and defines three family members plus eight source records. `contentPath` points to real PDF, DOCX, PNG, or EML bytes for ingestion tests. `textPath` supplies the independent canonical text used by the extraction evaluator for text cases. Image cases send the original synthetic image to vision.
-
-Each case has an independent `expectedPath` and an explicit `mockResponsePath`. The mock response file is an array of scripted raw JSON replies under `responses`. The Hindi lab case starts with malformed JSON and succeeds on the second reply. The evaluator never silently substitutes expected values for a live model response.
+The current parser uses **explicit local rules, with no LLM, embedding model, OCR, or API request**. PDF, DOCX, and email originals exercise the separate reader/integration tests. The extraction evaluator uses the checked-in text sidecars to measure field parsing independently of readers.
 
 ## Scenarios
 
@@ -14,15 +12,26 @@ Each case has an independent `expectedPath` and an explicit `mockResponsePath`. 
 | renewal-dad | Gmail links to that policy using provider and suffix `4321`, but states 20/12/2026 |
 | receipt-dad | Linked ₹18,000 receipt differs from the ₹18,420 renewal notice |
 | rc-mom | Mom owns TS09AB1234; no motor policy or PUC is supplied, and no health cover is found for Mom |
-| lab-mom-hi | Hindi name and Devanagari date; assigned to Savitri |
-| blurry-warranty | Partial vision input with no readable owner/expiry; low confidence and review required |
+| lab-mom-hi | The original name `सावित्री` and Devanagari report date are parsed; the family alias assigns it to Savitri |
+| blurry-warranty | The image yields **no inferred facts**; it requires manual entry and has document type `other` until reviewed |
 | motor-self-overdue | Self's motor policy expired 01/11/2026 with no later renewal receipt |
-| renewal-self-unpaid | Matching motor renewal notice is payable by 25/11/2026 without a receipt |
+| renewal-self-unpaid | Motor renewal notice is payable by 25/11/2026; its **previous-policy** expiry is kept separate from a current expiry and requires manual review |
+
+The unreadable image's expected output changed when remote vision was removed: no code reads its pixels or guesses a warranty type from its filename. All text fixture reference facts remain unchanged. The Hindi report's original reference still uses `Savitri`; the parser returns the directly supported name `सावित्री`. The unpaid renewal notice's reference includes its previous policy's expiry, while the local parser conservatively leaves the current expiry null. The evaluator reports both mismatches rather than rewriting references to inflate the score. Family assignment is tested separately through its aliases, and historical dates can be completed through manual review.
 
 ## Evaluation
 
-Run `pnpm eval:extraction` with `ANTHROPIC_API_KEY` configured for **live** extraction. It sends only these synthetic fixtures. Run `pnpm eval:extraction --mock` for a reproducible, explicitly scripted contract check. The latter does **not** measure Anthropic extraction accuracy.
+```sh
+pnpm eval:extraction
+pnpm eval:extraction --report=extraction-report.json
+```
 
-The evaluator displays expected and actual values for every output field. Its overall metric is exact equality on ten structured factual fields per document: document type, person, provider, reference suffix, amount/currency, issue/expiry/due dates, covered persons, and vehicle registration. Free-form summary, confidence and evidence are displayed and schema-validated but are not exact-string accuracy metrics. Thus eight fixtures produce 80 scored fields. Optional `--report=report.json` saves the same results as JSON. A missing live API key exits with status 2 and reports accuracy as not measured; failed fixtures exit with status 1.
+No provider keys are required. `--mock` remains a compatibility alias, but invokes exactly the same actual local parser; there are no scripted provider responses.
 
-Source text can contain an identifier to exercise redaction. Expected and persisted structured outputs retain only the last four characters. PDF and DOCX text extraction, queueing, linking, assignment, action rules and persistence are verified separately by the API integration tests.
+The evaluator displays expected versus actual values for each output field. Its metric is exact JSON equality on ten factual fields per case: document type, person name, provider, reference suffix, amount/currency, issue/expiry/due dates, covered persons, and vehicle registration. Eight cases therefore produce **80 scored fields**. Summary, confidence and evidence are displayed as diagnostics and must pass the schema. Confidence is a rule-completeness score, not a calibrated probability.
+
+An unreadable scan is a successful safe outcome when the record has no inferred facts and requires review. This benchmark does not measure image recognition. It is also too small to establish parsing accuracy across arbitrary insurers or real documents. Unsupported formats, ambiguous fields, invalid dates and missing required facts must be reviewed.
+
+The script exits with status **1** if any factual field differs from its reference, and **2** for invalid arguments or missing compiled code. The source-spelling and historical-expiry mismatches therefore produce exit 1; read the printed failure list. An explicit `coverage_start_date` is parsed and schema/evidence validated when present, but is not added to the original ten-field metric.
+
+Source text intentionally includes identifiers to exercise masking. Returned/persisted fields retain only the last four characters. Expected outputs never contain full identifiers. No original document or email body is persisted by the application.

@@ -1,5 +1,0 @@
-{
-  "responses": [
-    "{\"doc_type\": \"renewal_notice\", \"person_name\": \"Ramesh K.\", \"provider\": \"Star Health\", \"reference_last4\": \"4321\", \"amount\": {\"value\": 18420, \"currency\": \"INR\"}, \"issue_date\": null, \"expiry_date\": \"2026-12-20\", \"due_date\": \"2026-12-10\", \"covered_persons\": [], \"vehicle_reg\": null, \"summary\": \"Star Health requests a ₹18,420 renewal premium for Ramesh K. under Family Health Optima.\", \"confidence\": 0.98, \"evidence\": [{\"field\": \"person_name\", \"quote\": \"Dear Ramesh K.,\"}, {\"field\": \"provider\", \"quote\": \"Provider: Star Health\"}, {\"field\": \"reference_last4\", \"quote\": \"Policy number: ••••4321\"}, {\"field\": \"expiry_date\", \"quote\": \"policy expiry date: 20th Dec 2026\"}, {\"field\": \"due_date\", \"quote\": \"Payment due date: 10/12/2026\"}, {\"field\": \"amount\", \"quote\": \"Premium due: ₹18,420\"}, {\"field\": \"product_name\", \"quote\": \"Product: Family Health Optima\"}]}"
-  ]
-}

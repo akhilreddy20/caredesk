@@ -5,12 +5,12 @@ import { ZodError } from 'zod';
 import { ActionsService } from '../actions/actions.service';
 import { DatabaseService } from '../common/database.service';
 import { maskSensitiveText } from '../common/privacy';
-import { redactExtraction } from '../extraction/extraction.service';
+import { emptyExtraction, redactExtraction } from '../extraction/extraction.service';
 import { mergeManualOverrides, RecordStoreService } from '../ingestion/record-store.service';
 import { LinkingService } from '../linking/linking.service';
 import type { LinkConflict, ProposedLink } from '../linking/linking.rules';
 import { buildFamilyOverview, type OverviewDocument } from './coverage';
-import { documentFieldsPatchSchema } from './documents.dto';
+import { documentFieldsPatchSchema, storedFieldsPatchSchema } from './documents.dto';
 
 interface DocumentRow extends QueryResultRow {
   id: string;
@@ -95,7 +95,7 @@ export class DocumentsService {
       WHERE l.user_id=$2 AND (l.from_item_id=$1 OR l.to_item_id=$1)
         AND (l.to_member_id IS NOT NULL OR (target.in_scope AND target.processed_version=target.content_version))
       ORDER BY l.relation,l.id`, [itemId, userId]) : { rows: [] as LinkRow[] };
-    const overrides = documentFieldsPatchSchema.safeParse(row.manual_overrides);
+    const overrides = storedFieldsPatchSchema.safeParse(row.manual_overrides);
     return {
       id: row.id, correctionVersion: row.correction_version, current,
       item: {
@@ -136,14 +136,20 @@ export class DocumentsService {
       throw new ConflictException('The document was corrected elsewhere. Reload it before saving.');
     }
     const base = extractionOutputSchema.safeParse(row.fields);
-    if (!row.extraction_id || !base.success) throw new BadRequestException('Process this document before correcting its fields.');
-    if (!row.in_scope || row.processed_version !== row.content_version || row.status === 'processing' || row.status === 'pending') {
+    const initial = !row.extraction_id || !base.success;
+    if (!row.in_scope || !row.content_version || row.status === 'processing' || row.status === 'pending'
+      || (!initial && row.processed_version !== row.content_version)) {
       throw new ConflictException('The source changed or is being processed. Sync it and reload before correcting.');
     }
-    const previous = documentFieldsPatchSchema.safeParse(row.manual_overrides);
-    const overrides = { ...(previous.success ? previous.data : {}), ...patch.data };
+    const { reviewed, ...changes } = patch.data;
+    if (initial && (reviewed !== true || changes.doc_type === undefined)) {
+      throw new BadRequestException('Choose a document type and confirm manual review before creating its record.');
+    }
+    const previous = storedFieldsPatchSchema.safeParse(row.manual_overrides);
+    // One means explicitly checked by a person here; it is not a model confidence.
+    const overrides = { ...(previous.success ? previous.data : {}), ...changes, ...(reviewed ? { confidence: 1 } : {}) };
     let merged: ExtractionOutput;
-    try { merged = mergeManualOverrides(base.data, overrides); }
+    try { merged = mergeManualOverrides(base.success ? base.data : emptyExtraction(), overrides); }
     catch (error) {
       if (error instanceof ZodError) throw new BadRequestException(error.issues.map((issue) => issue.message));
       throw error;
@@ -154,7 +160,12 @@ export class DocumentsService {
     const redactedOverrides = Object.fromEntries(Object.keys(overrides).map((key) => [key, validated.data[key as keyof typeof validated.data]]));
     const saved = await this.records.persist({
       userId, itemId, contentVersion: row.content_version, correctionVersion: row.correction_version,
-      sourceType: row.source_type, fields: validated.data, reviewReasons: [],
+      sourceType: row.source_type, fields: validated.data,
+      // Partial corrections do not silently approve an unreadable scan or an
+      // ambiguous parse. Structural and assignment reasons are recomputed below.
+      reviewReasons: reviewed ? [] : row.review_reasons.filter((reason) =>
+        !['low_confidence', 'missing_expiry_date', 'date_order_conflict'].includes(reason)
+        && !reason.startsWith('person_') && !reason.startsWith('covered_person_')),
       manualOverrides: redactedOverrides, correction: true,
     });
     if (!saved) throw new ConflictException('The source or corrections changed during saving. Reload and try again.');
@@ -189,6 +200,9 @@ export class DocumentsService {
         current: record.processed_version === record.content_version,
       });
     }
-    return buildFamilyOverview(member, docs);
+    const incomplete = await this.database.query<{ count: number }>(
+      `SELECT ((SELECT count(*) FROM items WHERE user_id=$1 AND in_scope AND status IN('pending','processing','failed','needs_review'))
+        + (SELECT count(*) FROM sources WHERE user_id=$1 AND (last_inventory_at IS NULL OR sync_error IS NOT NULL)))::int AS count`, [userId]);
+    return buildFamilyOverview(member, docs, undefined, Number(incomplete.rows[0]?.count ?? 0) > 0);
   }
 }

@@ -52,12 +52,13 @@ export function ageOn(dateOfBirth: string | null, today: string): number | null 
 export function normalizedVehicle(value: string | null): string { return (value ?? '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
 function normalizedProvider(value: string | null): string { return (value ?? '').toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, ''); }
 export function trustedDocument(document: LinkDocument): boolean {
-  return document.fields.confidence >= 0.7 && !['pending', 'processing', 'failed'].includes(document.status ?? 'done');
+  return document.fields.confidence >= 0.7 && (document.status === undefined || document.status === 'done');
 }
 export function currentCoverage(document: LinkDocument, today: string): boolean {
+  const start = document.fields.coverage_start_date ?? document.fields.issue_date;
   return trustedDocument(document) && (document.status === undefined || document.status === 'done')
     && Boolean(document.fields.expiry_date && document.fields.expiry_date >= today)
-    && (!document.fields.issue_date || document.fields.issue_date <= today);
+    && (!start || start <= today);
 }
 export function coversMember(document: LinkDocument, memberId: string): boolean {
   return document.memberId === memberId || document.coveredMemberIds.includes(memberId);
@@ -115,7 +116,7 @@ function hasMatchingPayment(notice: LinkDocument, input: ActionRuleInput): boole
   }));
 }
 
-/** Deterministic rules. The LLM may phrase facts but never decides whether an action exists. */
+/** Deterministic rules and authored wording; no model decides or phrases an action. */
 export function generateActions(input: ActionRuleInput): ActionCandidate[] {
   const documents = input.documents.filter((document) => document.inScope !== false && document.userId === input.userId);
   const scoped = { ...input, documents };

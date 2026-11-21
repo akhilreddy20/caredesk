@@ -24,7 +24,7 @@ describe('durable processing request recovery', () => {
 
   beforeAll(async () => {
     database = new PGlite({ extensions: { vector } });
-    for (const file of ['0001_caredesk_phase1.sql', '0002_processing_actions.sql']) {
+    for (const file of ['0001_caredesk_phase1.sql', '0002_processing_actions.sql', '0003_model_free_processing.sql']) {
       const migration = await readFile(new URL(`../../../../supabase/migrations/${file}`, import.meta.url), 'utf8');
       await database.exec(`BEGIN;\n${migration}\nCOMMIT;`);
     }

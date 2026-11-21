@@ -1,5 +1,0 @@
-{
-  "responses": [
-    "{\"doc_type\": \"warranty\", \"person_name\": null, \"provider\": null, \"reference_last4\": null, \"amount\": null, \"issue_date\": null, \"expiry_date\": null, \"due_date\": null, \"covered_persons\": [], \"vehicle_reg\": null, \"summary\": \"The partial warranty scan does not show a readable owner or expiry date.\", \"confidence\": 0.35, \"evidence\": [{\"field\": \"doc_type\", \"quote\": \"WARRANTY\"}]}"
-  ]
-}

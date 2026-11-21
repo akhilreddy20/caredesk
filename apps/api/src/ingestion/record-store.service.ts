@@ -2,7 +2,6 @@ import { Inject, Injectable } from '@nestjs/common';
 import { EXPIRING_DOC_TYPES, extractionOutputSchema, type ExtractionOutput, type SourceType } from '@caredesk/shared';
 import type { PoolClient } from 'pg';
 import { DatabaseService } from '../common/database.service';
-import { EmbeddingService, pgVector } from '../common/embedding.service';
 import { redactSensitiveText, maskSensitiveText } from '../common/privacy';
 import { AssignmentService } from '../family/assignment.service';
 import { FamilyService } from '../family/family.service';
@@ -46,6 +45,11 @@ export function fieldReviewReasons(fields: ExtractionOutput): string[] {
   if (fields.confidence < 0.7) reasons.push('low_confidence');
   if (EXPIRING_DOC_TYPES.includes(fields.doc_type) && !fields.expiry_date) reasons.push('missing_expiry_date');
   if (fields.issue_date && fields.expiry_date && fields.issue_date > fields.expiry_date) reasons.push('date_order_conflict');
+  if (fields.coverage_start_date && fields.expiry_date && fields.coverage_start_date > fields.expiry_date) reasons.push('date_order_conflict');
+  if (fields.doc_type === 'renewal_notice' && !fields.due_date) reasons.push('missing_due_date');
+  if (['renewal_notice', 'premium_receipt', 'utility_bill'].includes(fields.doc_type) && !fields.amount) reasons.push('missing_amount');
+  if (fields.doc_type === 'premium_receipt' && !fields.issue_date) reasons.push('missing_issue_date');
+  if (['rc', 'puc', 'motor_insurance'].includes(fields.doc_type) && !fields.vehicle_reg) reasons.push('missing_vehicle_reg');
   return reasons;
 }
 
@@ -69,11 +73,11 @@ export function splitChunks(text: string, origin: StoredChunk['origin'], limit =
 
 export function structuredText(fields: ExtractionOutput, correction = false): string {
   const lines = [correction ? 'User-corrected record (may differ from the original source).' : 'Extracted document record.',
-    `Document type: ${fields.doc_type}`, `Person: ${fields.person_name ?? 'not stated'}`,
+    `Document type: ${fields.doc_type.replaceAll('_', ' ')}`, `Person: ${fields.person_name ?? 'not stated'}`,
     fields.provider ? `Provider: ${fields.provider}` : '',
     fields.reference_last4 ? `Reference ending: ${fields.reference_last4}` : '',
     fields.amount ? `Amount: ${fields.amount.currency} ${fields.amount.value}` : '',
-    ...(['issue_date', 'expiry_date', 'due_date'] as const).map((field) => fields[field] ? `${field}: ${fields[field]}` : ''),
+    ...(['issue_date', 'coverage_start_date', 'expiry_date', 'due_date'] as const).map((field) => fields[field] ? `${field.replaceAll('_', ' ')}: ${fields[field]}` : ''),
     fields.vehicle_reg ? `Vehicle registration: ${fields.vehicle_reg}` : '',
     fields.covered_persons.length ? `Covered persons: ${fields.covered_persons.join(', ')}` : '',
     // Original quotes may mention an old amount in otherwise valid date evidence.
@@ -89,7 +93,6 @@ export class RecordStoreService {
     @Inject(DatabaseService) private readonly db: DatabaseService,
     @Inject(FamilyService) private readonly family: FamilyService,
     @Inject(AssignmentService) private readonly assignment: AssignmentService,
-    @Inject(EmbeddingService) private readonly embeddings: EmbeddingService,
   ) {}
 
   async persist(input: PersistRecordInput): Promise<boolean> {
@@ -107,8 +110,6 @@ export class RecordStoreService {
       chunks.push(...splitChunks(allowedSource, 'source', input.sourceType === 'gmail' ? 2 : 20));
     }
     chunks.push(...splitChunks(structuredText(fields, Boolean(hasCorrections)), hasCorrections ? 'correction' : 'extraction', 4));
-    const vectors = await this.embeddings.embed(chunks.map((chunk) => chunk.content));
-    if (vectors.length !== chunks.length) throw new Error('Embedding count did not match the document chunks');
 
     return this.db.withTransaction(async (client) => {
       const locked = await client.query<{ id: string }>(
@@ -118,7 +119,7 @@ export class RecordStoreService {
         [input.itemId, input.userId, input.contentVersion, input.correctionVersion, Boolean(input.correction)],
       );
       if (!locked.rows.length) return false;
-      // The member list can be edited while embedding. Recheck assignments with a
+      // The member list can be edited concurrently. Recheck assignments with a
       // fresh locked snapshot before writing foreign keys/coverage membership.
       const stillOwned = await client.query<{ id: string }>('SELECT id FROM family_members WHERE user_id=$1 FOR KEY SHARE', [input.userId]);
       const owned = new Set(stillOwned.rows.map((member) => member.id));
@@ -144,8 +145,8 @@ export class RecordStoreService {
       );
       await client.query('DELETE FROM chunks WHERE item_id=$1', [input.itemId]);
       for (const [index, chunk] of chunks.entries()) {
-        await client.query('INSERT INTO chunks(item_id,content,embedding,idx,embedding_model,origin) VALUES($1,$2,$3,$4,$5,$6)',
-          [input.itemId, chunk.content, pgVector(vectors[index]!), index, this.embeddings.model, chunk.origin]);
+        await client.query('INSERT INTO chunks(item_id,content,idx,origin) VALUES($1,$2,$3,$4)',
+          [input.itemId, chunk.content, index, chunk.origin]);
       }
       await client.query(
         `UPDATE items SET status=$3,review_reasons=$4,failure_reason=NULL,processed_version=content_version,processed_at=now(),
@@ -162,7 +163,7 @@ export class RecordStoreService {
     });
   }
 
-  /** Re-evaluate aliases without paying for extraction again after family edits. */
+  /** Re-evaluate aliases without parsing documents again after family edits. */
   async reassignUser(userId: string): Promise<void> {
     const members = await this.family.list(userId);
     const rows = await this.db.query<{ item_id: string; fields: unknown; review_reasons: string[]; content_version: string; correction_version: number }>(

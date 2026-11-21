@@ -3,14 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "tsc-watch --onSuccess \"node --enable-source-maps dist/main.js\"",
-    "build": "tsc -p tsconfig.json",
+    "dev": "node ../../scripts/clean-api-build.mjs && tsc-watch --onSuccess \"node --enable-source-maps dist/main.js\"",
+    "build": "node ../../scripts/clean-api-build.mjs && tsc -p tsconfig.json",
     "start": "node dist/main.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.12.0",
     "@caredesk/shared": "workspace:*",
     "@nestjs/common": "^11.1.0",
     "@nestjs/config": "^4.0.2",

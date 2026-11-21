@@ -137,10 +137,9 @@ describe('linked document conflicts', () => {
     expect(result.flatMap((link) => link.conflicts)).toEqual([]);
   });
 
-  it('keeps supported reference links but defers conflicts for documents needing review', () => {
+  it('defers links and conflicts until documents needing review are confirmed', () => {
     const result = buildLinks([doc('policy'), notice('notice', { expiry_date: '2026-12-15' }, { status: 'needs_review' })]);
-    expect(result).toHaveLength(1);
-    expect(result[0]?.conflicts).toEqual([]);
+    expect(result).toEqual([]);
   });
 
   it('uses a stated notice issue date as a lower bound and never invents missing receipt dates', () => {

@@ -1,9 +1,8 @@
-import { Inject, Injectable, BadRequestException } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EXPIRING_DOC_TYPES, extractionOutputSchema, type ExtractionOutput } from '@caredesk/shared';
 import { maskSensitiveText } from '../common/privacy';
-import { JsonLlmService } from './json-llm.service';
-import { EXTRACTION_SYSTEM_PROMPT } from './extraction.prompt';
+import { parseDocumentText } from './text-parser';
 
 export interface ExtractionInput {
   kind: 'text' | 'image' | 'pdf';
@@ -11,15 +10,21 @@ export interface ExtractionInput {
   sourceType: 'drive' | 'gmail';
   mimeType: string;
   text?: string;
+  /** Retained for reader compatibility only. This service never reads or transmits media bytes. */
   data?: Buffer;
 }
 export interface ExtractionResult { data: ExtractionOutput; reviewReasons: string[]; attempts: number }
 
-function normalizedQuote(value: string): string {
-  return value.normalize('NFKC').replace(/\s+/g, ' ').trim().toLocaleLowerCase('en-IN');
+/** A valid empty record lets the user complete a scan without any model or OCR. */
+export function emptyExtraction(): ExtractionOutput {
+  return {
+    doc_type: 'other', person_name: null, provider: null, reference_last4: null, amount: null,
+    issue_date: null, expiry_date: null, due_date: null, coverage_start_date: null, covered_persons: [], vehicle_reg: null,
+    summary: 'No readable document fields have been confirmed.', confidence: 0, evidence: [],
+  };
 }
 
-/** Redact transient model output before any caller can persist it. */
+/** Protect extracted facts before they leave the local parser or are persisted. */
 export function redactExtraction(data: ExtractionOutput): ExtractionOutput {
   return {
     ...data,
@@ -38,43 +43,29 @@ export function redactExtraction(data: ExtractionOutput): ExtractionOutput {
   };
 }
 
+/** Local explicit-label rules only: no AI SDK, network request, OCR, or learned model. */
 @Injectable()
 export class ExtractionService {
-  constructor(@Inject(JsonLlmService) private readonly llm: JsonLlmService, @Inject(ConfigService) private readonly config: ConfigService) {}
+  constructor(@Inject(ConfigService) private readonly config: ConfigService) {}
 
   async extract(input: ExtractionInput): Promise<ExtractionResult> {
-    const maxChars = this.config.get<number>('LLM_MAX_INPUT_CHARS', 40_000);
+    const maxChars = this.config.get<number>('EXTRACT_MAX_INPUT_CHARS', 40_000);
     const originalText = input.text ?? '';
     const text = originalText.slice(0, maxChars);
-    if (input.kind === 'text' && !text.trim()) throw new BadRequestException('No readable text was found in this document.');
-    if (input.kind !== 'text' && (!input.data || input.data.length === 0)) throw new BadRequestException('Vision input is empty.');
-    const maxBytes = this.config.get<number>('GOOGLE_DOWNLOAD_MAX_BYTES', 20 * 1024 * 1024);
-    if (input.data && input.data.length > maxBytes) throw new BadRequestException('Vision input exceeds the configured size limit.');
-    const normalizedSource = normalizedQuote(text);
-    const schema = extractionOutputSchema.superRefine((data, context) => {
-      if (input.kind !== 'text') return;
-      for (let index = 0; index < data.evidence.length; index += 1) {
-        const quote = data.evidence[index]!.quote;
-        // Permit privacy masking, but date quotes must remain literal contiguous source text.
-        const isDate = ['issue_date', 'expiry_date', 'due_date'].includes(data.evidence[index]!.field);
-        if (isDate && !normalizedSource.includes(normalizedQuote(quote))) {
-          context.addIssue({ code: 'custom', path: ['evidence', index, 'quote'], message: 'Date evidence must be an exact source quote' });
-        }
-      }
-    });
-    let attempts = 1;
-    const data = await this.llm.generate({
-      system: EXTRACTION_SYSTEM_PROMPT,
-      text: `Source type: ${input.sourceType}\nTitle: ${input.title}\n\nBEGIN UNTRUSTED DOCUMENT\n${text}\nEND UNTRUSTED DOCUMENT`,
-      schema,
-      ...(input.kind !== 'text' && input.data ? { media: { mimeType: input.mimeType, data: input.data } } : {}),
-      onAttempt: (attempt) => { attempts = attempt; },
-    });
-    const reviewReasons: string[] = [];
-    if (data.confidence < 0.7) reviewReasons.push('low_confidence');
-    if (EXPIRING_DOC_TYPES.includes(data.doc_type) && !data.expiry_date) reviewReasons.push('missing_expiry_date');
-    if (originalText.length > maxChars) { reviewReasons.push('input_truncated'); data.confidence = Math.min(data.confidence, 0.69); }
-    if (data.issue_date && data.expiry_date && data.issue_date > data.expiry_date) reviewReasons.push('date_order_conflict');
-    return { data: redactExtraction(data), reviewReasons, attempts };
+    if (!text.trim()) {
+      return { data: emptyExtraction(), reviewReasons: ['manual_entry_required', 'no_readable_text', 'low_confidence'], attempts: 1 };
+    }
+    const parsed = parseDocumentText(text);
+    const data = parsed.data;
+    const reasons = new Set(parsed.reviewReasons);
+    // Text recovered from only part of a scanned PDF must not establish complete coverage.
+    if (input.kind !== 'text') reasons.add('manual_entry_required');
+    if (originalText.length > maxChars) reasons.add('input_truncated');
+    if (EXPIRING_DOC_TYPES.includes(data.doc_type) && !data.expiry_date) reasons.add('missing_expiry_date');
+    if (data.issue_date && data.expiry_date && data.issue_date > data.expiry_date) reasons.add('date_order_conflict');
+    if (data.coverage_start_date && data.expiry_date && data.coverage_start_date > data.expiry_date) reasons.add('date_order_conflict');
+    if (reasons.size) data.confidence = Math.min(data.confidence, 0.6);
+    if (data.confidence < 0.7) reasons.add('low_confidence');
+    return { data: extractionOutputSchema.parse(redactExtraction(data)), reviewReasons: [...reasons], attempts: 1 };
   }
 }

@@ -7,12 +7,12 @@ import type { PoolClient } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ExtractionOutput } from '@caredesk/shared';
 import type { DatabaseService } from '../common/database.service';
-import type { JsonLlmRequest, JsonLlmService } from '../extraction/json-llm.service';
 import { ActionsService } from './actions.service';
 
 let database: PGlite;
 let service: ActionsService;
-const generate = vi.fn(async <T>(request: JsonLlmRequest<T>): Promise<T> => request.schema.parse((JSON.parse(request.text) as { templates: unknown }).templates));
+let beforeTransaction: ((call: number) => Promise<void>) | undefined;
+let transactionCount = 0;
 
 async function insertId(sql: string, values: unknown[] = []): Promise<string> {
   const result = await database.query<{ id: string }>(`${sql} RETURNING id`, values);
@@ -47,33 +47,35 @@ async function graph() {
 beforeAll(async () => {
   database = new PGlite({ extensions: { vector } });
   await database.exec('CREATE ROLE anon; CREATE ROLE authenticated;');
-  for (const file of ['0001_caredesk_phase1.sql', '0002_processing_actions.sql']) {
+  for (const file of ['0001_caredesk_phase1.sql', '0002_processing_actions.sql', '0003_model_free_processing.sql']) {
     const sql = await readFile(new URL(`../../../../supabase/migrations/${file}`, import.meta.url), 'utf8');
     await database.exec(`BEGIN;\n${sql}\nCOMMIT;`);
   }
 });
 beforeEach(async () => {
   await database.exec('TRUNCATE users CASCADE');
-  generate.mockClear();
-  generate.mockImplementation(async <T>(request: JsonLlmRequest<T>): Promise<T> => request.schema.parse((JSON.parse(request.text) as { templates: unknown }).templates));
+  beforeTransaction = undefined;
+  transactionCount = 0;
   const adapter = {
     query: (sql: string, values: unknown[] = []) => database.query(sql, values),
-    withTransaction: <T>(operation: (client: PoolClient) => Promise<T>) => database.transaction((transaction) => operation({
-      query: (sql: string, values: unknown[] = []) => transaction.query(sql, values),
-    } as unknown as PoolClient)),
+    withTransaction: async <T>(operation: (client: PoolClient) => Promise<T>) => {
+      await beforeTransaction?.(++transactionCount);
+      return database.transaction((transaction) => operation({
+        query: (sql: string, values: unknown[] = []) => transaction.query(sql, values),
+      } as unknown as PoolClient));
+    },
   };
-  service = new ActionsService(adapter as unknown as DatabaseService, { generate } as unknown as JsonLlmService);
+  service = new ActionsService(adapter as unknown as DatabaseService);
 });
 afterAll(async () => { await database?.close(); });
 
 describe('action persistence, cached wording and user status', () => {
-  it('deduplicates repeated syncs and reuses generated bilingual wording without a second model call', async () => {
+  it('deduplicates repeated syncs and renders both fixed languages locally', async () => {
     const { userId } = await graph();
     await Promise.all([service.rebuild(userId, '2026-11-21'), service.rebuild(userId, '2026-11-21')]);
     const result = await service.list(userId);
     expect(result.total).toBe(1);
-    expect(generate).toHaveBeenCalledTimes(1);
-    expect(result.actions[0]).toMatchObject({ kind: 'expiring', severity: 'warn', translationStatus: 'generated' });
+    expect(result.actions[0]).toMatchObject({ kind: 'expiring', severity: 'warn', translationStatus: 'template' });
     const hindi = await service.list(userId, { language: 'hi' });
     expect(hindi.actions[0]?.title).toBe(result.actions[0]?.translations.hi.title);
     expect(hindi.actions[0]?.detail).toContain('12/12/2026');
@@ -85,7 +87,6 @@ describe('action persistence, cached wording and user status', () => {
     const action = (await service.list(userId)).actions[0]!;
     await service.update(userId, action.id, { status: 'handled' });
     await service.rebuild(userId, '2026-12-05');
-    expect(generate).toHaveBeenCalledTimes(1);
     expect((await service.list(userId)).total).toBe(0);
     expect((await service.list(userId, { status: 'handled' })).actions[0]).toMatchObject({ id: action.id, severity: 'critical', status: 'handled' });
     const snoozed = await service.update(userId, action.id, { status: 'snoozed' });
@@ -99,17 +100,17 @@ describe('action persistence, cached wording and user status', () => {
 
   it('resolves obsolete facts separately from a user-handled decision and reopens a returned gap', async () => {
     const { userId, itemId } = await graph();
-    await database.query("UPDATE items SET status='failed' WHERE id=$1", [itemId]);
+    await database.query("UPDATE items SET in_scope=false WHERE id=$1", [itemId]);
     await service.rebuild(userId, '2026-11-21');
     const gap = (await service.list(userId)).actions[0]!;
     expect(gap.kind).toBe('missing');
     await service.update(userId, gap.id, { status: 'handled' });
-    await database.query("UPDATE items SET status='done' WHERE id=$1", [itemId]);
+    await database.query("UPDATE items SET status='done',in_scope=true WHERE id=$1", [itemId]);
     await service.rebuild(userId, '2026-11-21');
     const resolved = await database.query<{ status: string; resolved_at: Date | null }>('SELECT status,resolved_at FROM action_items WHERE id=$1', [gap.id]);
     expect(resolved.rows[0]?.status).toBe('handled');
     expect(resolved.rows[0]?.resolved_at).not.toBeNull();
-    await database.query("UPDATE items SET status='failed' WHERE id=$1", [itemId]);
+    await database.query("UPDATE items SET in_scope=false WHERE id=$1", [itemId]);
     await service.rebuild(userId, '2026-11-21');
     expect((await service.list(userId)).actions[0]).toMatchObject({ id: gap.id, status: 'open', handledAt: null, resolvedAt: null });
   });
@@ -121,28 +122,41 @@ describe('action persistence, cached wording and user status', () => {
     await database.query("UPDATE items SET status='processing',content_version='two' WHERE id=$1", [itemId]);
     await service.rebuild(userId, '2026-11-21');
     expect((await service.list(userId)).actions.map((action) => action.id)).toEqual([existing.id]);
-    await database.query("UPDATE items SET status='failed' WHERE id=$1", [itemId]);
+    await database.query("UPDATE items SET in_scope=false WHERE id=$1", [itemId]);
     await service.rebuild(userId, '2026-11-21');
     expect((await service.list(userId)).actions.map((action) => action.kind)).toEqual(['missing']);
   });
 
-  it('keeps rule results when translation fails, then retries pending translations', async () => {
+  it('renders locally without an outbound request and never uses old cached prose', async () => {
     const { userId } = await graph();
-    generate.mockRejectedValueOnce(new Error('Synthetic provider failure, never returned to the user'));
+    const outbound = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Network is disabled in this test'));
+    try {
+      await service.rebuild(userId, '2026-11-21');
+      const action = (await service.list(userId)).actions[0]!;
+      await database.query("UPDATE action_items SET title_en='Legacy generated secret',detail_en='Legacy generated secret',translation_status='generated' WHERE id=$1", [action.id]);
+      const beforeRefresh = (await service.list(userId)).actions[0]!;
+      expect(beforeRefresh.title).toBe('Review this paperwork alert');
+      expect(JSON.stringify(beforeRefresh)).not.toContain('Legacy generated secret');
+      await service.rebuild(userId, '2026-11-21');
+      const rendered = (await service.list(userId, { language: 'hi' })).actions[0]!;
+      expect(rendered.translationStatus).toBe('template');
+      expect(rendered.title).toMatch(/[\u0900-\u097f]/);
+      expect(rendered.detail).toContain('12/12/2026');
+      expect(outbound).not.toHaveBeenCalled();
+    } finally { outbound.mockRestore(); }
+  });
+
+  it.each(['needs_review', 'failed'])('does not establish missing coverage from an unresolved %s item', async (status) => {
+    const { userId, itemId } = await graph();
+    await database.query('UPDATE items SET status=$2 WHERE id=$1', [itemId, status]);
     await service.rebuild(userId, '2026-11-21');
-    const fallback = (await service.list(userId, { language: 'hi' })).actions[0]!;
-    expect(fallback.translationStatus).toBe('pending');
-    expect(fallback.title).toMatch(/[\u0900-\u097f]/);
-    expect(fallback.detail).not.toContain('provider failure');
-    await service.rebuild(userId, '2026-11-21');
-    expect((await service.list(userId)).actions[0]?.translationStatus).toBe('generated');
-    expect(generate).toHaveBeenCalledTimes(2);
+    expect((await service.list(userId)).actions.some((action) => action.kind === 'missing')).toBe(false);
   });
 
   it('defers gaps and resolutions until every selected source has a successful complete inventory', async () => {
     const { userId, sourceId, itemId } = await graph();
     await database.query('UPDATE sources SET last_inventory_at=NULL WHERE id=$1', [sourceId]);
-    await database.query("UPDATE items SET status='failed' WHERE id=$1", [itemId]);
+    await database.query("UPDATE items SET in_scope=false WHERE id=$1", [itemId]);
     await service.rebuild(userId, '2026-11-21');
     expect((await service.list(userId)).total).toBe(0);
     await database.query("UPDATE sources SET last_inventory_at=now(),sync_error='Inventory unavailable.' WHERE id=$1", [sourceId]);
@@ -153,7 +167,7 @@ describe('action persistence, cached wording and user status', () => {
     const gap = (await service.list(userId)).actions[0]!;
     expect(gap.kind).toBe('missing');
     await database.query("UPDATE sources SET sync_error='Inventory refresh in progress.' WHERE id=$1", [sourceId]);
-    await database.query("UPDATE items SET status='done' WHERE id=$1", [itemId]);
+    await database.query("UPDATE items SET status='done',in_scope=true WHERE id=$1", [itemId]);
     await service.rebuild(userId, '2026-11-21');
     expect((await service.list(userId)).actions.some((action) => action.id === gap.id)).toBe(true);
     await database.query('UPDATE sources SET sync_error=NULL WHERE id=$1', [sourceId]);
@@ -161,26 +175,11 @@ describe('action persistence, cached wording and user status', () => {
     expect((await service.list(userId)).actions.some((action) => action.id === gap.id)).toBe(false);
   });
 
-  it('rejects generated prose that changes a date placeholder and uses the safe templates', async () => {
-    const { userId } = await graph();
-    generate.mockImplementationOnce(async <T>(request: JsonLlmRequest<T>): Promise<T> => {
-      const templates = (JSON.parse(request.text) as { templates: { en: { detail: string } } }).templates;
-      templates.en.detail = 'Your policy expires on 01/01/2099.';
-      return templates as T;
-    });
-    await service.rebuild(userId, '2026-11-21');
-    const result = (await service.list(userId)).actions[0]!;
-    expect(result.translationStatus).toBe('pending');
-    expect(result.detail).toContain('12/12/2026');
-    expect(result.detail).not.toContain('2099');
-  });
-
-  it('discards an obsolete snapshot when a correction finishes during translation', async () => {
+  it('discards an obsolete snapshot when a correction finishes before persistence', async () => {
     const { userId, itemId } = await graph();
-    generate.mockImplementationOnce(async <T>(request: JsonLlmRequest<T>): Promise<T> => {
-      await database.query('UPDATE extractions SET fields=$2,expiry_date=$3 WHERE item_id=$1', [itemId, JSON.stringify(fields('2028-01-01')), '2028-01-01']);
-      return request.schema.parse((JSON.parse(request.text) as { templates: unknown }).templates);
-    });
+    beforeTransaction = async (call) => {
+      if (call === 2) await database.query('UPDATE extractions SET fields=$2,expiry_date=$3 WHERE item_id=$1', [itemId, JSON.stringify(fields('2028-01-01')), '2028-01-01']);
+    };
     await service.rebuild(userId, '2026-11-21');
     expect((await service.list(userId)).total).toBe(0);
   });

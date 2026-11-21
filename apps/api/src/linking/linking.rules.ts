@@ -128,7 +128,7 @@ function candidate(source: LinkDocument, policy: LinkDocument): Candidate | null
 }
 
 function usable(doc: LinkDocument): boolean {
-  return doc.fields.confidence >= 0.7 && (!doc.status || doc.status === 'done' || doc.status === 'needs_review');
+  return doc.fields.confidence >= 0.7 && (!doc.status || doc.status === 'done');
 }
 
 function reliable(doc: LinkDocument): boolean {

@@ -23,15 +23,17 @@ export function indiaDate(now = new Date()): string {
 
 export function documentCoverage(doc: OverviewDocument, today: string): Exclude<CoverageStatus, 'missing'> {
   const { fields } = doc;
+  const start = fields.coverage_start_date ?? fields.issue_date;
   if (!doc.current || doc.status !== 'done' || fields.confidence < 0.7
     || (EXPIRING_DOC_TYPES.includes(fields.doc_type) && !fields.expiry_date)
-    || (fields.issue_date && fields.issue_date > today)) return 'review';
+    || (start && start > today)) return 'review';
   return fields.expiry_date && fields.expiry_date < today ? 'expired' : 'active';
 }
 
-function coverage(docs: OverviewDocument[], today: string): CoverageStatus {
+function coverage(docs: OverviewDocument[], today: string, incomplete = false): CoverageStatus {
   const statuses = docs.map((doc) => documentCoverage(doc, today));
   if (statuses.includes('active')) return 'active';
+  if (incomplete) return 'review';
   if (statuses.includes('review')) return 'review';
   if (statuses.includes('expired')) return 'expired';
   return 'missing';
@@ -55,23 +57,24 @@ function vehicleGroupStatus(values: CoverageStatus[]): CoverageStatus {
   return 'active';
 }
 
-export function buildFamilyOverview(member: FamilyMember, input: OverviewDocument[], today = indiaDate()) {
+export function buildFamilyOverview(member: FamilyMember, input: OverviewDocument[], today = indiaDate(), incomplete = false) {
   const docs = input.filter((doc) => doc.memberId === member.id || doc.coveredMemberIds.includes(member.id))
     .sort((left, right) => left.id.localeCompare(right.id));
   const vehicles = [...new Set(docs.filter((doc) => doc.fields.doc_type === 'rc' && doc.current && doc.status === 'done' && doc.fields.confidence >= 0.7)
     .map((doc) => registration(doc.fields.vehicle_reg)).filter((value): value is string => !!value))].sort();
   const vehicleCoverage = vehicles.map((vehicleReg) => ({
     vehicleReg,
-    motorInsurance: coverage(docs.filter((doc) => doc.fields.doc_type === 'motor_insurance' && registration(doc.fields.vehicle_reg) === vehicleReg), today),
-    puc: coverage(docs.filter((doc) => doc.fields.doc_type === 'puc' && registration(doc.fields.vehicle_reg) === vehicleReg), today),
+    motorInsurance: coverage(docs.filter((doc) => doc.fields.doc_type === 'motor_insurance' && registration(doc.fields.vehicle_reg) === vehicleReg), today, incomplete),
+    puc: coverage(docs.filter((doc) => doc.fields.doc_type === 'puc' && registration(doc.fields.vehicle_reg) === vehicleReg), today, incomplete),
   }));
   return {
-    member, asOf: today, vehicleCoverage,
+    member, asOf: today, vehicleCoverage, coverageComplete: !incomplete,
+    coverageNote: incomplete ? 'Some connected records still need processing or review. Missing coverage has not been established.' : null,
     groups: DOC_TYPES.map((docType: DocType) => {
       const group = docs.filter((doc) => doc.fields.doc_type === docType);
       const required = docType === 'health_insurance' ? ageAtLeast40(member.dateOfBirth, today)
         : (docType === 'motor_insurance' || docType === 'puc') && vehicles.length > 0;
-      let coverageStatus = coverage(group, today);
+      let coverageStatus = coverage(group, today, incomplete);
       if (vehicleCoverage.length && docType === 'motor_insurance') coverageStatus = vehicleGroupStatus(vehicleCoverage.map((vehicle) => vehicle.motorInsurance));
       if (vehicleCoverage.length && docType === 'puc') coverageStatus = vehicleGroupStatus(vehicleCoverage.map((vehicle) => vehicle.puc));
       return {
@@ -81,6 +84,7 @@ export function buildFamilyOverview(member: FamilyMember, input: OverviewDocumen
           status: doc.status, current: doc.current, coverageStatus: documentCoverage(doc, today),
           memberId: doc.memberId, coveredMemberIds: doc.coveredMemberIds,
           expiryDate: doc.fields.expiry_date, issueDate: doc.fields.issue_date,
+          coverageStartDate: doc.fields.coverage_start_date ?? null,
           summary: doc.fields.summary, confidence: doc.fields.confidence,
         })),
       };

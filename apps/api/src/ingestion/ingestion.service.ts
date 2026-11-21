@@ -69,6 +69,7 @@ export class IngestionService {
          ON CONFLICT(user_id,source_type,external_id) DO UPDATE SET source_id=EXCLUDED.source_id,
            title=EXCLUDED.title,mime_type=EXCLUDED.mime_type,external_link=EXCLUDED.external_link,
            modified_at=EXCLUDED.modified_at,content_version=EXCLUDED.content_version,in_scope=true,
+           correction_version=items.correction_version+CASE WHEN items.content_version<>EXCLUDED.content_version THEN 1 ELSE 0 END,
            status=CASE WHEN items.content_version<>EXCLUDED.content_version THEN 'pending' ELSE items.status END,
            failure_reason=CASE WHEN items.content_version<>EXCLUDED.content_version THEN NULL ELSE items.failure_reason END,
            queued_version=CASE WHEN items.content_version<>EXCLUDED.content_version THEN NULL ELSE items.queued_version END

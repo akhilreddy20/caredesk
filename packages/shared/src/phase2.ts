@@ -16,7 +16,7 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
   .refine((value) => parseIndianDate(value) === value, 'Use a real YYYY-MM-DD calendar date');
 const evidenceField = z.enum([
   'doc_type', 'person_name', 'provider', 'reference_last4', 'amount', 'amount.value', 'amount.currency',
-  'issue_date', 'expiry_date', 'due_date', 'covered_persons', 'vehicle_reg', 'summary', 'confidence', 'product_name',
+  'issue_date', 'expiry_date', 'due_date', 'coverage_start_date', 'covered_persons', 'vehicle_reg', 'summary', 'confidence', 'product_name',
 ]);
 const shortNullableText = (length: number) => z.string().trim().min(1).max(length).nullable();
 
@@ -32,6 +32,8 @@ export const extractionOutputSchema = z.object({
   reference_last4: z.string().regex(/^[\p{L}\p{N}]{1,4}$/u).nullable(),
   amount: z.object({ value: z.number().finite().nonnegative().max(9_999_999_999_999_999), currency: z.string().regex(/^[A-Z]{3}$/) }).strict().nullable(),
   issue_date: isoDate.nullable(),
+  // Optional for records created before local parsing supported explicit cover commencement.
+  coverage_start_date: isoDate.nullable().optional(),
   expiry_date: isoDate.nullable(),
   due_date: isoDate.nullable(),
   covered_persons: z.array(z.string().trim().min(1).max(120)).max(30),
@@ -40,7 +42,7 @@ export const extractionOutputSchema = z.object({
   confidence: z.number().min(0).max(1),
   evidence: z.array(z.object({ field: evidenceField, quote: z.string().trim().min(1).max(500) }).strict()).max(40),
 }).strict().superRefine((data, context) => {
-  for (const field of ['issue_date', 'expiry_date', 'due_date'] as const) {
+  for (const field of ['issue_date', 'expiry_date', 'due_date', 'coverage_start_date'] as const) {
     const date = data[field];
     if (date && !data.evidence.some((entry) => entry.field === field && findIndianDates(entry.quote).includes(date))) {
       context.addIssue({ code: 'custom', path: [field], message: `${field} needs a supporting quote containing that explicit date` });

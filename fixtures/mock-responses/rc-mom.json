@@ -1,0 +1,5 @@
+{
+  "responses": [
+    "{\"doc_type\": \"rc\", \"person_name\": \"Savitri\", \"provider\": \"Transport Department Telangana\", \"reference_last4\": null, \"amount\": null, \"issue_date\": \"2015-06-20\", \"expiry_date\": \"2030-06-19\", \"due_date\": null, \"covered_persons\": [], \"vehicle_reg\": \"TS09AB1234\", \"summary\": \"Savitri is the registered owner of vehicle TS09AB1234.\", \"confidence\": 0.98, \"evidence\": [{\"field\": \"person_name\", \"quote\": \"Registered owner: Savitri\"}, {\"field\": \"vehicle_reg\", \"quote\": \"Vehicle registration: TS09AB1234\"}, {\"field\": \"issue_date\", \"quote\": \"Date of registration: 20/06/2015\"}, {\"field\": \"expiry_date\", \"quote\": \"Registration valid until: 19/06/2030\"}]}"
+  ]
+}

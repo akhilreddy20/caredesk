@@ -1,0 +1,6 @@
+{
+  "responses": [
+    "{\"doc_type\":\"lab_report\", invalid_json",
+    "{\"doc_type\": \"lab_report\", \"person_name\": \"Savitri\", \"provider\": \"Seva Labs\", \"reference_last4\": null, \"amount\": null, \"issue_date\": \"2026-11-20\", \"expiry_date\": null, \"due_date\": null, \"covered_persons\": [], \"vehicle_reg\": null, \"summary\": \"Seva Labs issued a Complete Blood Count report for Savitri.\", \"confidence\": 0.98, \"evidence\": [{\"field\": \"person_name\", \"quote\": \"मरीज़ का नाम: सावित्री\"}, {\"field\": \"provider\", \"quote\": \"Seva Labs\"}, {\"field\": \"issue_date\", \"quote\": \"रिपोर्ट की तारीख: २० नवंबर २०२६\"}]}"
+  ]
+}

@@ -1,0 +1,128 @@
+{
+  "version": 1,
+  "synthetic": true,
+  "evaluationDate": "2026-11-21",
+  "family": [
+    {
+      "name": "Ramesh Kumar",
+      "relation": "father",
+      "dateOfBirth": "1962-01-15",
+      "aliases": [
+        "Ramesh K.",
+        "K Ramesh",
+        "रमेश"
+      ]
+    },
+    {
+      "name": "Savitri",
+      "relation": "mother",
+      "dateOfBirth": "1965-06-20",
+      "aliases": [
+        "सावित्री"
+      ]
+    },
+    {
+      "name": "Akhil",
+      "relation": "self",
+      "dateOfBirth": "1995-08-10",
+      "aliases": []
+    }
+  ],
+  "cases": [
+    {
+      "id": "health-dad",
+      "title": "Dad health insurance policy",
+      "sourceType": "drive",
+      "mimeType": "application/pdf",
+      "kind": "text",
+      "contentPath": "sources/health-dad.pdf",
+      "textPath": "sources/health-dad.txt",
+      "expectedPath": "expected/health-dad.json",
+      "mockResponsePath": "mock-responses/health-dad.json",
+      "modifiedAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "renewal-dad",
+      "title": "Renewal reminder: Family Health Optima",
+      "sourceType": "gmail",
+      "mimeType": "message/rfc822",
+      "kind": "text",
+      "contentPath": "sources/renewal-dad.eml",
+      "textPath": "sources/renewal-dad.txt",
+      "expectedPath": "expected/renewal-dad.json",
+      "mockResponsePath": "mock-responses/renewal-dad.json",
+      "modifiedAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "receipt-dad",
+      "title": "Premium receipt: Family Health Optima",
+      "sourceType": "gmail",
+      "mimeType": "message/rfc822",
+      "kind": "text",
+      "contentPath": "sources/receipt-dad.eml",
+      "textPath": "sources/receipt-dad.txt",
+      "expectedPath": "expected/receipt-dad.json",
+      "mockResponsePath": "mock-responses/receipt-dad.json",
+      "modifiedAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "rc-mom",
+      "title": "Mom vehicle registration certificate",
+      "sourceType": "drive",
+      "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "kind": "text",
+      "contentPath": "sources/rc-mom.docx",
+      "textPath": "sources/rc-mom.txt",
+      "expectedPath": "expected/rc-mom.json",
+      "mockResponsePath": "mock-responses/rc-mom.json",
+      "modifiedAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "lab-mom-hi",
+      "title": "सावित्री की जाँच रिपोर्ट",
+      "sourceType": "gmail",
+      "mimeType": "message/rfc822",
+      "kind": "text",
+      "contentPath": "sources/lab-mom-hi.eml",
+      "textPath": "sources/lab-mom-hi.txt",
+      "expectedPath": "expected/lab-mom-hi.json",
+      "mockResponsePath": "mock-responses/lab-mom-hi.json",
+      "modifiedAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "blurry-warranty",
+      "title": "Partial warranty scan",
+      "sourceType": "drive",
+      "mimeType": "image/png",
+      "kind": "image",
+      "contentPath": "sources/blurry-warranty.png",
+      "expectedPath": "expected/blurry-warranty.json",
+      "mockResponsePath": "mock-responses/blurry-warranty.json",
+      "modifiedAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "motor-self-overdue",
+      "title": "Self motor insurance policy",
+      "sourceType": "drive",
+      "mimeType": "application/pdf",
+      "kind": "text",
+      "contentPath": "sources/motor-self-overdue.pdf",
+      "textPath": "sources/motor-self-overdue.txt",
+      "expectedPath": "expected/motor-self-overdue.json",
+      "mockResponsePath": "mock-responses/motor-self-overdue.json",
+      "modifiedAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "renewal-self-unpaid",
+      "title": "Motor premium payment reminder",
+      "sourceType": "gmail",
+      "mimeType": "message/rfc822",
+      "kind": "text",
+      "contentPath": "sources/renewal-self-unpaid.eml",
+      "textPath": "sources/renewal-self-unpaid.txt",
+      "expectedPath": "expected/renewal-self-unpaid.json",
+      "mockResponsePath": "mock-responses/renewal-self-unpaid.json",
+      "modifiedAt": "2026-11-20T10:00:00.000Z"
+    }
+  ]
+}

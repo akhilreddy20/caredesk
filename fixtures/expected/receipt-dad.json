@@ -1,0 +1,43 @@
+{
+  "doc_type": "premium_receipt",
+  "person_name": "Ramesh K.",
+  "provider": "Star Health",
+  "reference_last4": "4321",
+  "amount": {
+    "value": 18000,
+    "currency": "INR"
+  },
+  "issue_date": "2026-11-19",
+  "expiry_date": null,
+  "due_date": null,
+  "covered_persons": [],
+  "vehicle_reg": null,
+  "summary": "Star Health received ₹18,000 for Ramesh K. under Family Health Optima.",
+  "confidence": 0.98,
+  "evidence": [
+    {
+      "field": "person_name",
+      "quote": "Insured person: Ramesh K."
+    },
+    {
+      "field": "provider",
+      "quote": "Provider: Star Health"
+    },
+    {
+      "field": "reference_last4",
+      "quote": "Policy number: ••••4321"
+    },
+    {
+      "field": "issue_date",
+      "quote": "Premium receipt issued: 19/11/2026"
+    },
+    {
+      "field": "amount",
+      "quote": "Amount received: INR 18,000"
+    },
+    {
+      "field": "product_name",
+      "quote": "Product: Family Health Optima"
+    }
+  ]
+}

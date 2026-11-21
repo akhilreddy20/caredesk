@@ -1,0 +1,5 @@
+{
+  "responses": [
+    "{\"doc_type\": \"health_insurance\", \"person_name\": \"Ramesh K.\", \"provider\": \"Star Health\", \"reference_last4\": \"4321\", \"amount\": {\"value\": 18420, \"currency\": \"INR\"}, \"issue_date\": \"2025-12-16\", \"expiry_date\": \"2026-12-15\", \"due_date\": null, \"covered_persons\": [\"Ramesh K.\"], \"vehicle_reg\": null, \"summary\": \"Star Health Family Health Optima covers Ramesh K. with an annual premium of ₹18,420.\", \"confidence\": 0.98, \"evidence\": [{\"field\": \"person_name\", \"quote\": \"Insured person: Ramesh K.\"}, {\"field\": \"provider\", \"quote\": \"Star Health\"}, {\"field\": \"reference_last4\", \"quote\": \"Policy number: ••••4321\"}, {\"field\": \"issue_date\", \"quote\": \"Issue date: 16/12/2025\"}, {\"field\": \"expiry_date\", \"quote\": \"Policy expiry date: 15/12/2026\"}, {\"field\": \"amount\", \"quote\": \"Annual premium: Rs. 18,420\"}, {\"field\": \"product_name\", \"quote\": \"Product: Family Health Optima\"}]}"
+  ]
+}

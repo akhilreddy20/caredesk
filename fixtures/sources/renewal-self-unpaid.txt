@@ -1,0 +1,14 @@
+From: renewals@hdfcergo.example
+Subject: Motor premium payment reminder
+Date: Fri, 20 Nov 2026 10:00:00 +0530
+
+SYNTHETIC CAREDESK FIXTURE - NOT A REAL EMAIL
+Provider: HDFC ERGO
+Product: Private Car Package
+Insured person: Akhil
+Policy number: HE-2025-007788
+Vehicle registration: KA01CD5678
+Previous policy expiry date: 01/11/2026
+Premium due: Rs. 12,500
+Payment due date: 25/11/2026
+No payment has been recorded for this renewal.

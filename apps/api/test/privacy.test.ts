@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { maskSensitiveText } from '../src/common/privacy';
+import { maskSensitiveText, redactSensitiveText } from '../src/common/privacy';
 
 describe('metadata identifier masking regressions', () => {
   it('masks Aadhaar with repeated whitespace, underscores and Unicode dashes', () => {
@@ -26,10 +26,41 @@ describe('metadata identifier masking regressions', () => {
     expect(maskSensitiveText('पॉलिसी संख्या १२३४ ५६७८.pdf')).toBe('पॉलिसी संख्या ••••५६७८.pdf');
   });
 
+  it.each([
+    ['12/AB/004321', '4321'],
+    ['1234-ABCD-987654321', '4321'],
+    ['ABCDE12345/AB/987654321', '4321'],
+  ])('masks the entire alternating numeric/alphabetic policy %s', (identifier, last4) => {
+    const source = `Policy number: ${identifier}`;
+    expect(maskSensitiveText(source)).toBe(`Policy number: ••••${last4}`);
+    expect(redactSensitiveText(source)).toBe(`Policy number: ••••${last4}`);
+  });
+
+  it.each([
+    ['Policy number: 1234-ABCD', 'Policy number: ••••ABCD'],
+    ['Policy no. 12345/AB', 'Policy no. ••••45AB'],
+    ['Policy reference 1234_ABCD', 'Policy reference ••••ABCD'],
+    ['पॉलिसी संख्या १२३४-ABCD', 'पॉलिसी संख्या ••••ABCD'],
+  ])('masks a final alphabetic identifier segment after an explicit label: %s', (source, result) => {
+    expect(redactSensitiveText(source)).toBe(result);
+  });
+
+  it('consumes a policy before masking PAN-shaped and Aadhaar-shaped subsegments', () => {
+    expect(redactSensitiveText('Policy number: ABCDE1234F/AB/987654321')).toBe('Policy number: ••••4321');
+    expect(redactSensitiveText('Policy number: 123456789012/AB/987654321')).toBe('Policy number: ••••4321');
+  });
+
+  it('keeps chunk redaction uncapped while metadata is capped at 500 characters', () => {
+    const source = `${'Synthetic text '.repeat(60)}Policy number: 12/AB/004321`;
+    expect(maskSensitiveText(source)).toHaveLength(500);
+    expect(redactSensitiveText(source)).toBe(`${'Synthetic text '.repeat(60)}Policy number: ••••4321`);
+  });
+
   it('preserves ordinary renewal text, dates, file suffixes and already masked values', () => {
     const ordinary = 'Policy renewal due 21/11/2026';
     expect(maskSensitiveText(ordinary)).toBe(ordinary);
     expect(maskSensitiveText('Policy 21/11/2026.pdf')).toBe('Policy 21/11/2026.pdf');
+    expect(redactSensitiveText('Policy 2026-11-21')).toBe('Policy 2026-11-21');
     const masked = 'Aadhaar •••• •••• 9012 PAN_••••••234F policy_••••6789_renewal.pdf';
     expect(maskSensitiveText(masked)).toBe(masked);
   });

@@ -1,0 +1,5 @@
+{
+  "responses": [
+    "{\"doc_type\": \"motor_insurance\", \"person_name\": \"Akhil\", \"provider\": \"HDFC ERGO\", \"reference_last4\": \"7788\", \"amount\": {\"value\": 12500, \"currency\": \"INR\"}, \"issue_date\": \"2025-11-02\", \"expiry_date\": \"2026-11-01\", \"due_date\": null, \"covered_persons\": [], \"vehicle_reg\": \"KA01CD5678\", \"summary\": \"Akhil has a HDFC ERGO Private Car Package policy for KA01CD5678.\", \"confidence\": 0.98, \"evidence\": [{\"field\": \"person_name\", \"quote\": \"Insured person: Akhil\"}, {\"field\": \"provider\", \"quote\": \"HDFC ERGO\"}, {\"field\": \"reference_last4\", \"quote\": \"Policy number: ••••7788\"}, {\"field\": \"issue_date\", \"quote\": \"Issue date: 02/11/2025\"}, {\"field\": \"expiry_date\", \"quote\": \"Policy expiry date: 01/11/2026\"}, {\"field\": \"amount\", \"quote\": \"Annual premium: INR 12,500\"}, {\"field\": \"vehicle_reg\", \"quote\": \"Vehicle registration: KA01CD5678\"}, {\"field\": \"product_name\", \"quote\": \"Product: Private Car Package\"}]}"
+  ]
+}

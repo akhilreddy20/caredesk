@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { PHASE2_DOC_TYPES } from './phase2';
 export * from './phase2';
 export * from './india';
+export * from './privacy';
 
 export const DOC_TYPES = PHASE2_DOC_TYPES;
 export const docTypeSchema = z.enum(DOC_TYPES);
@@ -78,6 +79,8 @@ export interface DriveFile {
   mimeType: string;
   modifiedTime: string | null;
   webViewLink: string;
+  version?: string;
+  md5Checksum?: string;
 }
 export interface GmailLabel { id: string; name: string }
 export interface GmailMessagePreview {

@@ -25,6 +25,24 @@ const envSchema = z.object({
   SESSION_TTL_SECONDS: z.coerce.number().int().min(300).max(604800).default(604800),
   GOOGLE_DOWNLOAD_MAX_BYTES: z.coerce.number().int().min(1024).max(52428800).default(20971520),
   EXTRACT_MAX_INPUT_CHARS: z.coerce.number().int().min(1500).max(100000).default(40000),
+  EXTRACTION_MODE: z.enum(['rules', 'local', 'hybrid']).default('rules'),
+  LOCAL_ONLY_MODE: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
+  HYBRID_CONFIDENCE_THRESHOLD: z.coerce.number().min(0).max(1).default(0.7),
+  LOCAL_MODEL_URL: z.string().url().default('http://127.0.0.1:11434').refine((value) => {
+    const url = new URL(value);
+    return url.protocol === 'http:' && ['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname)
+      && url.pathname === '/' && !url.search && !url.hash && !url.username && !url.password;
+  }, 'Use a loopback http origin without credentials, paths, or query parameters'),
+  LOCAL_MODEL_NAME: z.string().trim().min(1).max(160).default('qwen2.5:3b')
+    .refine((value) => !/cloud|https?:\/\//i.test(value), 'Only an installed local model is allowed'),
+  LOCAL_MODEL_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(60000),
+  OCR_ENABLED: z.enum(['true', 'false']).default('true').transform((value) => value === 'true'),
+  TESSERACT_PATH: z.string().trim().min(1).max(1024).default('tesseract'),
+  OCR_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(30000),
+  OCR_MAX_PAGES: z.coerce.number().int().min(1).max(30).default(10),
+  EXTERNAL_AI_API_KEY: z.string().trim().max(512).optional(),
+  EXTERNAL_AI_MODEL: z.string().trim().max(160).optional(),
+  EXTERNAL_AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60000).default(30000),
   WORKER_ENABLED: z.enum(['true', 'false']).default('true').transform((value) => value === 'true'),
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(2),
   SYNC_MAX_ITEMS_PER_SOURCE: z.coerce.number().int().min(1).max(10000).default(1000),

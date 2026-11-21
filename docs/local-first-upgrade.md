@@ -1,5 +1,7 @@
 # Upgrade CareDesk to the local-first privacy release
 
+> Historical upgrade guide: use [the current local-only guide](local-only-upgrade.md) for the latest release. Its sole rules extractor, enforced local storage and removal of model options supersede the configuration below.
+
 `CareDesk-local-first.zip` contains the complete source under `CareDesk/`, two update patch variants under `upgrade/`, and verification artifacts. `upgrade/CareDesk-local-first.patch` is based on the preceding model-free commit `d1f91d4b6e8226e6fa7cc93cc546f3a23777212c`. `upgrade/CareDesk-local-first-from-phase2.patch` targets the original Phase 2 source instead. Apply only the variant that passes its applicability check for your working folder.
 
 This release adds local OCR/model options and a separately consented hybrid mode. Existing accounts start **Local-only on / Allow external AI off** after migration. It does not move a Supabase database to your computer automatically.

@@ -1,5 +1,7 @@
 # CareDesk local-first privacy refactor
 
+> Historical report: the strict local-only release removes every model path and requires local storage. See [the current local-only report](local-only-refactor.md) and [upgrade guide](local-only-upgrade.md). The optional-model modes and measurements below describe the previous release only.
+
 This report describes the privacy refactor after the model-free Phase 2 release. Earlier [Phase 2 results](phase2-verification.md) remain a historical record; the current verification results belong in this report.
 
 ## What was inspected

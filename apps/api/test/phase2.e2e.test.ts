@@ -32,8 +32,7 @@ const environment: Record<string, string> = {
   REDIS_URL: 'redis://127.0.0.1:6379', GOOGLE_CLIENT_ID: 'synthetic-phase2.apps.googleusercontent.com',
   GOOGLE_CLIENT_SECRET: 'synthetic-phase2-secret', GOOGLE_REDIRECT_URI: 'http://localhost:3001/api/auth/google/callback',
   JWT_SECRET: randomBytes(48).toString('base64url'), TOKEN_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
-  COOKIE_SECURE: 'false', WORKER_ENABLED: 'false', EXTRACTION_MODE: 'rules', OCR_ENABLED: 'false', LOCAL_ONLY_MODE: 'false',
-  EXTERNAL_AI_API_KEY: '', EXTERNAL_AI_MODEL: '',
+  COOKIE_SECURE: 'false', WORKER_ENABLED: 'false', EXTRACTION_MODE: 'rules', OCR_ENABLED: 'false', LOCAL_ONLY_MODE: 'true',
 };
 const previous = new Map<string, string | undefined>();
 const jobs = new Map<string, ProcessingJob>();
@@ -41,6 +40,8 @@ const modified = new Map<string, string>();
 const excluded = new Set<string>();
 const failing = new Set<string>();
 const downloads: string[] = [];
+const extraFixtures: FixtureCase[] = [];
+const contentOverrides = new Map<string, string>();
 let manifest: Manifest;
 let database: PGlite;
 let app: INestApplication;
@@ -50,12 +51,13 @@ let auth: Auth;
 let owner: { id: string; token: string; csrf: string };
 let members: FamilyMember[];
 let extractionCalls = 0;
+let restoreNetwork: (() => void) | undefined;
 const externalCalls: string[] = [];
 
 function headers(session = owner) {
   return { Cookie: `caredesk_session=${session.token}; caredesk_csrf=${session.csrf}`, 'X-CSRF-Token': session.csrf, Origin: origin };
 }
-function selected(type: 'drive' | 'gmail') { return manifest.cases.filter((entry) => entry.sourceType === type && !excluded.has(entry.id)); }
+function selected(type: 'drive' | 'gmail') { return [...manifest.cases, ...extraFixtures].filter((entry) => entry.sourceType === type && !excluded.has(entry.id)); }
 const drive = {
   getFolder: async (_user: string, id: string) => ({ id, name: 'Synthetic family fixtures', webViewLink: `https://drive.google.com/drive/folders/${id}` }),
   listFiles: async () => ({ files: selected('drive').map((entry) => ({ id: entry.id, name: entry.title, mimeType: entry.mimeType,
@@ -73,8 +75,8 @@ const gmail = {
     title: entry.title, from: 'synthetic@example.test', receivedAt: modified.get(entry.id) ?? entry.modifiedAt,
     externalLink: `https://mail.google.com/mail/u/0/#all/${entry.id}` })), resultSizeEstimate: selected('gmail').length }),
   fetchMessageText: async (_user: string, id: string) => {
-    const fixture = manifest.cases.find((entry) => entry.id === id)!;
-    const source = await readFile(new URL(fixture.textPath!, fixtureRoot), 'utf8');
+    const fixture = [...manifest.cases, ...extraFixtures].find((entry) => entry.id === id)!;
+    const source = contentOverrides.get(id) ?? await readFile(new URL(fixture.textPath!, fixtureRoot), 'utf8');
     const tail = '\n' + 'Unrelated footer. '.repeat(120) + 'NEVER_PERSIST_FULL_EMAIL_BODY';
     return { messageId: id, text: source + tail, sender: 'synthetic@example.test', subject: fixture.title,
       date: fixture.modifiedAt, attachments: [] };
@@ -129,7 +131,7 @@ beforeAll(async () => {
   for (const [key, value] of Object.entries(environment)) { previous.set(key, process.env[key]); process.env[key] = value; }
   manifest = JSON.parse(await readFile(new URL('manifest.json', fixtureRoot), 'utf8')) as Manifest;
   database = new PGlite({ extensions: { vector } });
-  for (const file of ['0001_caredesk_phase1.sql', '0002_processing_actions.sql', '0003_model_free_processing.sql', '0004_local_first_privacy.sql']) {
+  for (const file of ['0001_caredesk_phase1.sql', '0002_processing_actions.sql', '0003_model_free_processing.sql', '0004_local_first_privacy.sql', '0005_local_correction_rules.sql']) {
     await database.exec(`BEGIN;\n${await readFile(new URL(`../../../supabase/migrations/${file}`, import.meta.url), 'utf8')}\nCOMMIT;`);
   }
   await database.exec('SET search_path=public,extensions,pg_catalog');
@@ -164,11 +166,19 @@ beforeAll(async () => {
     externalCalls.push(String(input));
     throw new Error('External HTTP is forbidden in the model-free processing test');
   });
+  // The actual process guard stays installed for the entire sync-to-actions flow.
+  // Only this explicitly bound test HTTP port is exempted for authenticated requests.
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Test server did not bind a TCP port.');
+  const { installNetworkGuard } = requireCompiled('../dist/common/network-guard.js') as typeof import('../src/common/network-guard');
+  restoreNetwork = installNetworkGuard({ testHttpPorts: [address.port] });
 });
 beforeEach(async () => {
   vi.setSystemTime(new Date('2026-11-21T12:00:00Z'));
   await database.exec('TRUNCATE users CASCADE');
   jobs.clear(); modified.clear(); excluded.clear(); failing.clear(); downloads.length = 0; externalCalls.length = 0; extractionCalls = 0;
+  extraFixtures.length = 0; contentOverrides.clear();
   owner = await account(); members = [];
   for (const member of manifest.family) {
     const response = await request(server).post('/api/family').set(headers()).send(member).expect(201);
@@ -178,7 +188,7 @@ beforeEach(async () => {
   await request(server).post('/api/sources/gmail').set(headers()).send({ query: 'subject:synthetic newer_than:2y' }).expect(201);
 });
 afterAll(async () => {
-  vi.restoreAllMocks(); vi.useRealTimers(); await app?.close(); await database?.close();
+  restoreNetwork?.(); vi.restoreAllMocks(); vi.useRealTimers(); await app?.close(); await database?.close();
   for (const [key, value] of previous) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
 });
 
@@ -319,12 +329,11 @@ describe('Phase 2: actual local parsers, HTTP, PostgreSQL, and no AI providers',
     expect(defaults.body.disclosures.outbound.join(' ')).toContain('Google');
     await request(server).patch('/api/privacy/settings').set('Cookie', headers().Cookie)
       .send({ localOnly: false }).expect(403);
-    await request(server).patch('/api/privacy/settings').set(headers()).send({ allowExternalAi: true }).expect(400);
+    await request(server).patch('/api/privacy/settings').set(headers()).send({ allowExternalAi: true }).expect(403);
     await request(server).patch('/api/privacy/settings').set(headers()).send({ senderAllowlist: ['*.example.test'] }).expect(400);
     await request(server).patch('/api/privacy/settings').set(headers()).send({ localOnly: false, allowExternalAi: true, externalAiEffective: true }).expect(400);
-    const updated = await request(server).patch('/api/privacy/settings').set(headers())
-      .send({ localOnly: false, allowExternalAi: true }).expect(200);
-    expect(updated.body).toMatchObject({ localOnly: false, allowExternalAi: true, externalAiEffective: false });
+    await request(server).patch('/api/privacy/settings').set(headers())
+      .send({ localOnly: false, allowExternalAi: true }).expect(403);
     const local = await request(server).patch('/api/privacy/settings').set(headers()).send({ localOnly: true }).expect(200);
     expect(local.body).toMatchObject({ localOnly: true, allowExternalAi: false, externalAiEffective: false });
     expect((await request(server).get('/api/privacy/audit').set(headers()).expect(200)).body).toEqual({ entries: [] });
@@ -358,7 +367,45 @@ describe('Phase 2: actual local parsers, HTTP, PostgreSQL, and no AI providers',
     expect(externalCalls).toEqual([]);
   });
 
-  it('renders English/Hindi template drafts locally and refuses unapproved polishing', async () => {
+  it('learns a verified label through HTTP, applies a fresh value to another source, and stops after deletion', async () => {
+    const source = await readFile(new URL('sources/renewal-dad.txt', fixtureRoot), 'utf8');
+    const teaching = source.replace('Our renewal record shows policy expiry date: 20th Dec 2026.', 'Cover checkpoint: 20th Dec 2026');
+    expect(teaching).not.toBe(source);
+    contentOverrides.set('renewal-dad', teaching);
+    await startSync(); await drain();
+    const mentor = (await items()).find((item) => item.externalId === 'renewal-dad')!;
+    const before = await request(server).get(`/api/documents/${mentor.id}`).set(headers()).expect(200);
+    expect(before.body.extraction.fields.expiry_date).toBeNull();
+    await request(server).patch(`/api/documents/${mentor.id}/fields`).set(headers()).set('If-Match', before.headers.etag)
+      .send({ expiry_date: '2026-12-20', reviewed: true, learn: [{ field: 'expiry_date', label: 'Cover checkpoint' }] }).expect(200);
+    const rules = (await request(server).get('/api/correction-rules').set(headers()).expect(200)).body.rules;
+    expect(rules).toHaveLength(1);
+    expect(rules[0]).toMatchObject({ field: 'expiry_date', label: 'Cover checkpoint', scopeType: 'provider', scopeKey: 'star health', supportCount: 1 });
+    expect(JSON.stringify(rules)).not.toContain('2026-12-20');
+    extraFixtures.push({ ...manifest.cases.find((entry) => entry.id === 'renewal-dad')!, id: 'fresh-provider-notice', title: 'New synthetic renewal notice' });
+    contentOverrides.set('fresh-provider-notice', teaching.replace('20th Dec 2026', '28th Dec 2026'));
+    expect(await startSync()).toMatchObject({ enqueued: 1 }); await drain();
+    const follower = (await items()).find((item) => item.externalId === 'fresh-provider-notice')!;
+    const applied = await request(server).get(`/api/documents/${follower.id}`).set(headers()).expect(200);
+    expect(applied.body.extraction.fields.expiry_date).toBe('2026-12-28');
+    expect(applied.body.extraction.fields.processing.appliedRuleIds).toEqual([rules[0].id]);
+    const audit = (await request(server).get('/api/correction-rules/audit').set(headers()).expect(200)).body.entries;
+    expect(audit.some((entry: { event: string }) => entry.event === 'applied')).toBe(true);
+    const stranger = await account();
+    await request(server).delete(`/api/correction-rules/${rules[0].id}`).set(headers(stranger)).expect(404);
+    await request(server).delete(`/api/correction-rules/${rules[0].id}`).set(headers()).expect(204);
+    await request(server).post(`/api/documents/${follower.id}/reprocess`).set(headers())
+      .send({ contentVersion: applied.body.contentVersion, correctionVersion: applied.body.correctionVersion }).expect(202);
+    await drain();
+    const removed = await request(server).get(`/api/documents/${follower.id}`).set(headers()).expect(200);
+    expect(removed.body.extraction.fields.expiry_date).toBeNull();
+    expect(removed.body.extraction.fields.processing.appliedRuleIds).toEqual([]);
+    const deleted = (await request(server).get('/api/correction-rules/audit').set(headers()).expect(200)).body.entries;
+    expect(deleted.some((entry: { event: string; ruleId: string | null }) => entry.event === 'deleted' && entry.ruleId === null)).toBe(true);
+    expect(externalCalls).toEqual([]);
+  });
+
+  it('renders English/Hindi template drafts locally and permanently refuses polishing', async () => {
     await startSync(); await drain();
     const receipt = (await items()).find((item) => item.externalId === 'receipt-dad')!;
     let draft: { contentVersion: string; correctionVersion: number } | undefined;

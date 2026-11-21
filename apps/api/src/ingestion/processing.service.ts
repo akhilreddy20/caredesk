@@ -9,10 +9,11 @@ import { GmailService } from '../gmail/gmail.service';
 import { ExtractionService } from '../extraction/extraction.service';
 import { LinkingService } from '../linking/linking.service';
 import { ActionsService } from '../actions/actions.service';
-import { readDriveContent } from './content-reader';
+import { readDriveContent, textLocations } from './content-reader';
 import { mergeManualOverrides, RecordStoreService } from './record-store.service';
 import { PrivacyService } from '../privacy/privacy.service';
 import { TriageService } from '../triage/triage.service';
+import { CorrectionsService } from '../corrections/corrections.service';
 
 interface WorkItem {
   id: string; source_type: SourceType; external_id: string; mime_type: string; title: string;
@@ -34,6 +35,7 @@ export class ProcessingService {
     @Inject(PrivacyService) private readonly privacy: PrivacyService,
     @Inject(TriageService) private readonly triage: TriageService,
     @Inject(ConfigService) private readonly config: ConfigService,
+    @Inject(CorrectionsService) private readonly corrections: CorrectionsService,
   ) {}
 
   async processItem(job: ProcessingJob, terminalAttempt = false): Promise<ProcessingResult> {
@@ -62,6 +64,7 @@ export class ProcessingService {
       let readWarnings: string[] = [];
       const context = { userId: job.userId, itemId: item.id, contentVersion: job.version, correctionVersion: item.correction_version };
       const knownNames = await this.privacy.getKnownNames(job.userId);
+      const learnedRules = await this.corrections.forExtraction(job.userId);
       let extracted: Awaited<ReturnType<ExtractionService['extract']>>;
       if (item.source_type === 'gmail') {
         const message = await this.gmail.fetchMessageText(job.userId, item.external_id, job.version);
@@ -71,9 +74,11 @@ export class ProcessingService {
           sender: message.sender, text: message.text });
         readWarnings.push(...triage.reviewReasons);
         stage = 'extract';
+        const text = `Subject: ${message.subject || item.title}\nFrom: ${message.sender}\nDate: ${message.date ?? 'not stated'}\n\n${message.text}`;
         extracted = await this.extraction.extract({ kind: 'text', sourceType: 'gmail', title: item.title,
-          mimeType: 'message/rfc822', context, knownNames, sender: message.sender,
-          text: `Subject: ${message.subject || item.title}\nFrom: ${message.sender}\nDate: ${message.date ?? 'not stated'}\n\n${message.text}` });
+          mimeType: 'message/rfc822', context, knownNames, learnedRules, sender: message.sender, text, locations: textLocations(text) });
+        // Custom learned identifier labels are masked by the extractor too.
+        email.excerpt = (extracted.sourceText ?? redactSensitiveText(sourceText)).slice(0, 1500);
         // Full text remains local to this stack frame. RecordStore accepts only the
         // excerpt for Gmail, even if a future caller accidentally passes sourceText.
       } else {
@@ -86,7 +91,7 @@ export class ProcessingService {
         sourceText = read.sourceText;
         readWarnings = read.reviewReasons;
         stage = 'extract';
-        extracted = await this.extraction.extract({ ...read.input, context, knownNames });
+        extracted = await this.extraction.extract({ ...read.input, context, knownNames, learnedRules });
         if (extracted.sourceText !== undefined) sourceText = extracted.sourceText;
       }
       // Human confirmation applies to the extraction that was reviewed, not to
@@ -104,6 +109,7 @@ export class ProcessingService {
           ...(previousManualReview ? ['manual_review_needs_reconfirmation'] : []),
           ...item.review_reasons.filter((reason) => ['source_changed_after_manual_review', 'manual_review_needs_reconfirmation'].includes(reason))], sourceType: item.source_type,
         sourceText: item.source_type === 'drive' ? sourceText : undefined, manualOverrides: overrides, ...(email ? { email } : {}),
+        onPersist: (client) => this.corrections.recordApplications(client, context, extracted.data.processing?.appliedRuleIds ?? []),
       });
       if (!saved) {
         // An edited source is handled by its new job. A same-source user correction

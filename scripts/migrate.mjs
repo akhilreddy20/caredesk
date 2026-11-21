@@ -10,13 +10,15 @@ dotenv.config({ path: join(repoRoot, '.env'), quiet: true });
 
 const { DATABASE_URL, DATABASE_SSL_MODE = 'verify-full', DATABASE_SSL_CA } = process.env;
 if (!DATABASE_URL) {
-  throw new Error('DATABASE_URL is required. Copy .env.example to .env and configure your Supabase database.');
+  throw new Error('DATABASE_URL is required. Configure the local PostgreSQL service using .env.example.');
 }
 if (!['verify-full', 'disable'].includes(DATABASE_SSL_MODE)) {
   throw new Error('DATABASE_SSL_MODE must be verify-full or disable.');
 }
 
-const connectionUrl = new URL(DATABASE_URL);
+let connectionUrl;
+try { connectionUrl = new URL(DATABASE_URL); }
+catch { throw new Error('DATABASE_URL must be a valid local PostgreSQL URL.'); }
 if (!['postgres:', 'postgresql:'].includes(connectionUrl.protocol)) {
   throw new Error('DATABASE_URL must use postgres:// or postgresql://.');
 }
@@ -27,8 +29,8 @@ for (const key of ['sslmode', 'sslcert', 'sslkey', 'sslrootcert', 'ssl']) {
     throw new Error(`Remove ${key} from DATABASE_URL; use DATABASE_SSL_MODE and DATABASE_SSL_CA instead.`);
   }
 }
-if (DATABASE_SSL_MODE === 'disable' && !['localhost', '127.0.0.1', '[::1]'].includes(connectionUrl.hostname)) {
-  throw new Error('DATABASE_SSL_MODE=disable is allowed only for a local database.');
+if (!['localhost', '127.0.0.1', '[::1]'].includes(connectionUrl.hostname)) {
+  throw new Error('Local-only migrations require loopback PostgreSQL. Remote data has not been changed; export and restore it deliberately before migrating.');
 }
 
 const ssl = DATABASE_SSL_MODE === 'verify-full'

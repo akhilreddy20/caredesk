@@ -1,0 +1,9 @@
+SYNTHETIC TEST DOCUMENT
+Health insurance policy
+Provider: Star Health
+बीमित व्यक्ति: रमेश कुमार
+Policy number: SH-2026-003322
+Issue date: 01/01/2026
+समाप्ति तारीख: 31/12/2026
+Annual premium: Rs. 18,420
+Covered persons: रमेश कुमार

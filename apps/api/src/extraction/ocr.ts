@@ -11,6 +11,8 @@ export interface OcrResult {
   confidence: number;
   complete: boolean;
   reviewReasons: string[];
+  locations?: { page: number; line: number; text: string; ocrConfidence: number }[];
+  preprocessing?: { page: number; scale: number; deskewDegrees: number; threshold: number }[];
 }
 
 /** Reject compressed-image dimension bombs before invoking a native image decoder. */
@@ -44,8 +46,9 @@ export function supportedRasterDimensions(data: Buffer): { width: number; height
 }
 
 /** Tesseract TSV preserves line boundaries and provides a conservative aggregate score. */
-export function parseTesseractTsv(tsv: string, maxChars: number): { text: string; confidence: number; truncated: boolean } {
+export function parseTesseractTsv(tsv: string, maxChars: number): { text: string; confidence: number; truncated: boolean; locations: NonNullable<OcrResult['locations']> } {
   const lines = new Map<string, string[]>();
+  const lineScores = new Map<string, { sum: number; weight: number; page: number }>();
   let confidenceSum = 0;
   let weight = 0;
   for (const row of tsv.split(/\r?\n/)) {
@@ -57,9 +60,23 @@ export function parseTesseractTsv(tsv: string, maxChars: number): { text: string
     const key = columns.slice(1, 5).join('/');
     const words = lines.get(key) ?? [];
     words.push(word); lines.set(key, words);
+    const lineScore = lineScores.get(key) ?? { sum: 0, weight: 0, page: Number(columns[1]) || 1 };
+    lineScore.sum += confidence / 100 * word.length; lineScore.weight += word.length;
+    lineScores.set(key, lineScore);
     confidenceSum += confidence / 100 * word.length;
     weight += word.length;
   }
   const text = [...lines.values()].map((words) => words.join(' ')).join('\n');
-  return { text: text.slice(0, maxChars), confidence: weight ? confidenceSum / weight : 0, truncated: text.length > maxChars };
+  let remaining = maxChars;
+  const pageLines = new Map<number, number>();
+  const locations: NonNullable<OcrResult['locations']> = [];
+  for (const [key, words] of lines) {
+    if (remaining <= 0) break;
+    const value = lineScores.get(key)!;
+    const line = (pageLines.get(value.page) ?? 0) + 1; pageLines.set(value.page, line);
+    const lineText = words.join(' ').slice(0, remaining);
+    locations.push({ page: value.page, line, text: lineText, ocrConfidence: value.sum / value.weight });
+    remaining -= lineText.length + 1;
+  }
+  return { text: text.slice(0, maxChars), confidence: weight ? confidenceSum / weight : 0, truncated: text.length > maxChars, locations };
 }

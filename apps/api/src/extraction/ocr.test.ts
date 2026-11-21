@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ConfigService } from '@nestjs/config';
 import { parseTesseractTsv, supportedRasterDimensions } from './ocr';
 import { LocalOcrService } from './local-ocr.service';
-import { RulesExtractor } from './rules.extractor';
+import { LocalRulesExtractor } from './local-rules.extractor';
 import type { ExtractionInput } from './extractor';
 
 const image: ExtractionInput = { kind: 'image', sourceType: 'drive', mimeType: 'image/png', title: 'Scan', data: Buffer.from('invalid') };
@@ -26,7 +26,7 @@ describe('local OCR limits and text reconstruction', () => {
     expect(parseTesseractTsv(tsv, 5)).toMatchObject({ truncated: true, text: 'नाम: ' });
   });
   it('rejects invalid confidence and structural TSV rows', () => {
-    expect(parseTesseractTsv('1\t1\t1\t1\t1\t1\t0\t0\t1\t1\t-1\tSecret\n5\t1\t1\t1\t1\t1\t0\t0\t1\t1\t101\tBad', 100)).toEqual({ text: '', confidence: 0, truncated: false });
+    expect(parseTesseractTsv('1\t1\t1\t1\t1\t1\t0\t0\t1\t1\t-1\tSecret\n5\t1\t1\t1\t1\t1\t0\t0\t1\t1\t101\tBad', 100)).toEqual({ text: '', confidence: 0, truncated: false, locations: [] });
   });
   it('bounds raster dimensions before native decoding', () => {
     expect(supportedRasterDimensions(png(2480, 3508))).toEqual({ width: 2480, height: 3508 });
@@ -48,7 +48,7 @@ describe('local OCR limits and text reconstruction', () => {
   it('can complete a scan from local OCR and returns bounded masked source text', async () => {
     const text = 'Health insurance policy\nInsured person: Ramesh Kumar\nProvider: Star Health\nPolicy number: SH-123456789\nPolicy expiry date: 15/12/2026\n' + 'Additional details. '.repeat(40);
     const ocr = { recognize: vi.fn().mockResolvedValue({ text, confidence: 0.95, complete: true, reviewReasons: [] }) };
-    const rules = new RulesExtractor(new ConfigService(), ocr as unknown as LocalOcrService);
+    const rules = new LocalRulesExtractor(new ConfigService(), ocr as unknown as LocalOcrService);
     const result = await rules.extract(image);
     expect(result.reviewReasons).toEqual([]);
     expect(result.data).toMatchObject({ person_name: 'Ramesh Kumar', expiry_date: '2026-12-15', reference_last4: '6789' });
@@ -58,7 +58,7 @@ describe('local OCR limits and text reconstruction', () => {
   });
   it('partial or uncertain OCR never establishes complete coverage', async () => {
     const ocr = { recognize: vi.fn().mockResolvedValue({ text: 'Health insurance policy\nInsured person: Ramesh\nExpiry date: 15/12/2026', confidence: 0.95, complete: false, reviewReasons: ['ocr_page_limit'] }) };
-    const result = await new RulesExtractor(new ConfigService(), ocr as unknown as LocalOcrService).extract(image);
+    const result = await new LocalRulesExtractor(new ConfigService(), ocr as unknown as LocalOcrService).extract(image);
     expect(result.data.expiry_date).toBe('2026-12-15');
     expect(result.data.confidence).toBeLessThan(0.7);
     expect(result.reviewReasons).toContain('ocr_page_limit');

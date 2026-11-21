@@ -18,6 +18,8 @@ export interface PersistRecordInput {
   sourceText?: string;
   manualOverrides?: Partial<ExtractionOutput>;
   correction?: boolean;
+  /** Runs only after the current owned record is locked and saved, in the same transaction. */
+  onPersist?: (client: PoolClient) => Promise<void>;
   email?: { excerpt: string; sender: string; date: string | null };
 }
 export interface StoredChunk { content: string; origin: 'source' | 'extraction' | 'correction' }
@@ -26,7 +28,7 @@ export function mergeManualOverrides(base: ExtractionOutput, overrides: Partial<
   const merged = { ...base, ...overrides };
   let evidence = [...merged.evidence];
   for (const field of Object.keys(overrides) as (keyof ExtractionOutput)[]) {
-    if (field === 'evidence') continue;
+    if (field === 'evidence' || field === 'processing') continue;
     evidence = evidence.filter((entry) => entry.field !== field && !entry.field.startsWith(`${field}.`));
     const value = merged[field];
     if (value !== null) {
@@ -163,6 +165,7 @@ export class RecordStoreService {
           Boolean(input.email), input.email ? redactSensitiveText(input.email.excerpt).slice(0, 1500) : null,
           input.email ? maskSensitiveText(input.email.sender) : null, input.email?.date ?? null],
       );
+      if (input.onPersist) await input.onPersist(client);
       return true;
     });
   }

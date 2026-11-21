@@ -1,0 +1,24 @@
+{
+  "synthetic": true,
+  "description": "Held-out readable scans; never classifier training examples.",
+  "cases": [
+    {
+      "id": "clear-health-scan-en",
+      "title": "Synthetic scanned policy",
+      "sourceType": "drive",
+      "mimeType": "image/png",
+      "contentPath": "local-only/clear-health-scan-en.png",
+      "expectedPath": "local-only/clear-health-scan-en.expected.json",
+      "expectedMemberRelation": "father"
+    },
+    {
+      "id": "clear-health-scan-hi",
+      "title": "Synthetic scanned policy",
+      "sourceType": "drive",
+      "mimeType": "image/png",
+      "contentPath": "local-only/clear-health-scan-hi.png",
+      "expectedPath": "local-only/clear-health-scan-hi.expected.json",
+      "expectedMemberRelation": "father"
+    }
+  ]
+}

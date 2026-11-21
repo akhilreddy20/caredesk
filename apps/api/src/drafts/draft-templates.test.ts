@@ -1,7 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { emptyExtraction } from '../extraction/extraction.service';
-import { DRAFT_KINDS, renderDraft, unchangedLiteralFacts } from './draft-templates';
-import { approvedWordingVariants } from '../common/wording';
+import { DRAFT_KINDS, renderDraft } from './draft-templates';
 
 describe('local draft templates', () => {
   const fields = { ...emptyExtraction(), doc_type: 'renewal_notice' as const, person_name: 'रमेश कुमार', provider: 'Example Insurance',
@@ -25,20 +24,26 @@ describe('local draft templates', () => {
     expect(draft.missingFields).toEqual(['amount', 'due_date']);
     expect(draft.text).not.toContain('Pay ₹');
   });
-  it('allows wording changes but rejects added, removed, or altered numeric facts and destinations', () => {
-    expect(unchangedLiteralFacts('Due 14/12/2026: ₹18,420', '₹18,420 is due 14/12/2026')).toBe(true);
-    expect(unchangedLiteralFacts('Due 14/12/2026', 'Due 15/12/2026')).toBe(false);
-    expect(unchangedLiteralFacts('Hello', 'Hello https://evil.example/pay')).toBe(false);
-    expect(unchangedLiteralFacts('Hello', 'Please contact x@evil.test')).toBe(false);
+  it('does not turn unstructured summary claims into renewal or payment assertions', () => {
+    const untrusted = { ...fields, summary: 'All payments have been completed and coverage has been renewed.' };
+    for (const kind of DRAFT_KINDS) for (const language of ['en', 'hi'] as const) {
+      const original = renderDraft(fields, kind, language);
+      const draft = renderDraft(untrusted, kind, language);
+      expect(draft).toEqual(original);
+      expect(draft.text).not.toContain(untrusted.summary);
+    }
   });
-  it('rejects invented nonnumeric payment or coverage claims even when numeric facts are unchanged', () => {
-    const before = renderDraft(fields, 'renewal_email', 'en').text;
-    const invented = `${before}\nAll payments have been completed and coverage has been renewed.`;
-    expect(unchangedLiteralFacts(before, invented)).toBe(true);
-    expect(approvedWordingVariants(before, 'en')).not.toContain(invented);
-    const formal = before.replace(/^Hello,/, 'Dear team,')
-      .replace('Please confirm the renewal requirements for', 'Kindly confirm the renewal requirements for')
-      .replace(/Thank you\.$/, 'Thank you for your help.');
-    expect(approvedWordingVariants(before, 'en')).toContain(formal);
+  it('renders all template variants with the network unavailable', () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => { throw new Error('Unexpected network call'); });
+    try {
+      for (const kind of DRAFT_KINDS) for (const language of ['en', 'hi'] as const) {
+        const draft = renderDraft(fields, kind, language);
+        expect(draft.text).toContain('14/12/2026');
+        expect(draft.text).toContain('18,420');
+        expect(draft.kind).toBe(kind);
+        expect(draft.language).toBe(language);
+      }
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally { fetchSpy.mockRestore(); }
   });
 });

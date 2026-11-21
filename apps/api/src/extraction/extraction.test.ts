@@ -140,18 +140,18 @@ describe('local extraction rules, source grounding, and privacy', () => {
     const result = await parse(health(`${label}: 16/12/2025\nIssue date: 01/12/2025`));
     expect(result.data.coverage_start_date).toBe('2025-12-16');
     expect(result.data.issue_date).toBe('2025-12-01');
-    expect(result.data.evidence).toContainEqual({ field: 'coverage_start_date', quote: `${label}: 16/12/2025` });
+    expect(result.data.evidence).toContainEqual({ field: 'coverage_start_date', quote: `${label}: 16/12/2025`, page: null, line: 6 });
   });
   it('never treats issue date as the start of coverage', async () => {
     const result = await parse(health('Issue date: 01/12/2025'));
     expect(result.data.coverage_start_date).toBeNull();
     expect(result.data.issue_date).toBe('2025-12-01');
   });
-  it('rejects historical coverage starts and requires review for unparsed coverage ranges', async () => {
+  it('uses the two explicit dates in a current coverage period instead of an earlier historical start', async () => {
     const result = await parse(health('Previous policy start date: 01/12/2024\nNew coverage period: 16/12/2025 to 15/12/2026'));
-    expect(result.data.coverage_start_date).toBeNull();
-    expect(result.reviewReasons).toContain('unparsed_coverage_start_date_context');
-    expect(result.reviewReasons).toContain('unparsed_coverage_period');
+    expect(result.data.coverage_start_date).toBe('2025-12-16');
+    expect(result.data.expiry_date).toBe('2026-12-15');
+    expect(result.reviewReasons).toEqual([]);
   });
   it('does not calculate coverage start or end from a duration', async () => {
     const result = await parse('Health insurance policy\nInsured person: Ramesh Kumar\nIssue date: 01/12/2025\nPolicy term: one year');
@@ -165,12 +165,12 @@ describe('local extraction rules, source grounding, and privacy', () => {
   it('handles a PDF label and value on adjacent lines', async () => {
     const result = await parse('Health insurance policy\nInsured person:\nRamesh K.\nPolicy expiry date:\n15/12/2026');
     expect(result.data).toMatchObject({ person_name: 'Ramesh K.', expiry_date: '2026-12-15' });
-    expect(result.data.evidence).toContainEqual({ field: 'expiry_date', quote: 'Policy expiry date:\n15/12/2026' });
+    expect(result.data.evidence).toContainEqual({ field: 'expiry_date', quote: 'Policy expiry date:\n15/12/2026', page: null, line: 4 });
   });
   it('preserves Hindi names and evidence and parses Devanagari dates', async () => {
     const result = await parse('जाँच रिपोर्ट\nSeva Labs\nमरीज़ का नाम: सावित्री\nरिपोर्ट की तारीख: २० नवंबर २०२६');
     expect(result.data).toMatchObject({ doc_type: 'lab_report', person_name: 'सावित्री', provider: 'Seva Labs', issue_date: '2026-11-20' });
-    expect(result.data.evidence).toContainEqual({ field: 'person_name', quote: 'मरीज़ का नाम: सावित्री' });
+    expect(result.data.evidence).toContainEqual({ field: 'person_name', quote: 'मरीज़ का नाम: सावित्री', page: null, line: 3 });
     expect(result.reviewReasons).toEqual([]);
   });
   it('parses explicitly labelled Hindi policy facts', async () => {

@@ -5,9 +5,10 @@ import { IngestionModule } from '../ingestion/ingestion.module';
 import { LinkingModule } from '../linking/linking.module';
 import { DocumentsController, FamilyOverviewController } from './documents.controller';
 import { DocumentsService } from './documents.service';
+import { CorrectionsModule } from '../corrections/corrections.module';
 
 @Module({
-  imports: [IngestionModule, ActionsModule, LinkingModule, FamilyModule],
+  imports: [IngestionModule, ActionsModule, LinkingModule, FamilyModule, CorrectionsModule],
   controllers: [DocumentsController, FamilyOverviewController], providers: [DocumentsService], exports: [DocumentsService],
 })
 export class DocumentsModule {}

@@ -10,7 +10,7 @@ describe('document correction validation', () => {
   it.each([
     {}, [], null, { member_id: 'someone' }, { full_policy_number: '123456789012' },
     { reference_last4: '1234567' }, { expiry_date: '31/02/2026' }, { expiry_date: '2026-02-31' }, { coverage_start_date: '2026-02-31' },
-    { confidence: 2 }, { amount: { value: -1, currency: 'INR' } },
+    { confidence: 2 }, { amount: { value: -1, currency: 'INR' } }, { processing: { extractor: 'rules' } },
   ])('rejects empty, unknown, sensitive, and malformed corrections: %j', (input) => {
     expect(documentFieldsPatchSchema.safeParse(input).success).toBe(false);
   });
@@ -28,6 +28,16 @@ describe('document correction validation', () => {
     expect(correctionPrecondition('"12"')).toBe(12);
     for (const value of ['12', '"-1"', 'W/"1"', '*', '"9007199254740992"']) {
       expect(() => correctionPrecondition(value)).toThrow();
+    }
+  });
+
+  it('accepts bounded learning metadata while keeping it outside persisted document fields', () => {
+    const input = { expiry_date: '2029-12-14', learn: [{ field: 'expiry_date', label: 'Protection checkpoint', page: 2, line: 5 }] };
+    expect(documentFieldsPatchSchema.safeParse(input).success).toBe(true);
+    expect(storedFieldsPatchSchema.safeParse(input).success).toBe(false);
+    for (const learn of [[], [{ field: 'summary', label: 'Description' }], [{ field: 'expiry_date', label: 'Date: 12/12/2026' }],
+      [{ field: 'expiry_date', label: 'Protection checkpoint', regex: '.*' }]]) {
+      expect(documentFieldsPatchSchema.safeParse({ expiry_date: '2029-12-14', learn }).success).toBe(false);
     }
   });
 });

@@ -1,0 +1,17 @@
+{
+  "doc_type": "health_insurance",
+  "person_name": "Ramesh Kumar",
+  "provider": "Star Health",
+  "reference_last4": "8844",
+  "amount": {
+    "value": 18420,
+    "currency": "INR"
+  },
+  "issue_date": "2026-01-01",
+  "expiry_date": "2026-12-31",
+  "due_date": null,
+  "covered_persons": [
+    "Ramesh Kumar"
+  ],
+  "vehicle_reg": null
+}

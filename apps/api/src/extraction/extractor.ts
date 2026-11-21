@@ -1,6 +1,8 @@
-import type { ExtractionOutput, SourceType } from '@caredesk/shared';
+import type { ExtractionOutput, SourceType, LearnedFieldRule } from '@caredesk/shared';
 
-export type ExtractionMode = 'rules' | 'local' | 'hybrid';
+import type { SourceLocation } from './text-parser';
+
+export type ExtractionMode = 'rules';
 export interface ExtractionContext {
   userId: string;
   itemId: string;
@@ -19,6 +21,8 @@ export interface ExtractionInput {
   sender?: string;
   knownNames?: string[];
   context?: ExtractionContext;
+  locations?: SourceLocation[];
+  learnedRules?: readonly LearnedFieldRule[];
 }
 
 export interface ExtractionResult {
@@ -30,7 +34,7 @@ export interface ExtractionResult {
   modeUsed?: ExtractionMode;
   externalAttempted?: boolean;
   ocrUsed?: boolean;
-  /** Explicit fallback reason so an evaluator cannot report rules as a model result. */
+  /** Explicit local reader/OCR availability reason for diagnostic reporting. */
   unavailableReason?: string;
 }
 
@@ -44,4 +48,5 @@ export interface PreparedText {
   ocrUsed: boolean;
   ocrConfidence: number | null;
   complete: boolean;
+  locations?: SourceLocation[];
 }

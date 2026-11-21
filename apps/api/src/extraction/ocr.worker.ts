@@ -1,6 +1,8 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { PDFParse } from 'pdf-parse';
 import { parseTesseractTsv, supportedRasterDimensions, type OcrOptions, type OcrResult } from './ocr';
+import { preprocessImage } from './image-preprocess';
+import { installNetworkGuard } from '../common/network-guard';
 
 let activeChild: ChildProcessWithoutNullStreams | undefined;
 
@@ -49,14 +51,20 @@ export async function recognizeLocally(data: Buffer, options: OcrOptions): Promi
   let confidenceSum = 0;
   let words = 0;
   let chars = 0;
-  const readImage = async (image: Buffer) => {
+  const locations: NonNullable<OcrResult['locations']> = [];
+  const preprocessing: NonNullable<OcrResult['preprocessing']> = [];
+  const readImage = async (image: Buffer, page: number) => {
     if (!supportedRasterDimensions(image)) throw new Error('ocr_image_dimensions_unsupported');
-    const result = parseTesseractTsv(await runTesseract(options, ['stdin', 'stdout', '-l', 'eng+hin', '--psm', '3', 'tsv'], image, deadline), options.maxChars - chars);
+    const prepared = await preprocessImage(image);
+    preprocessing.push({ page, scale: prepared.scale, deskewDegrees: prepared.deskewDegrees, threshold: prepared.threshold });
+    // Set TSV output explicitly instead of depending on a separate tessdata/configs/tsv file.
+    const result = parseTesseractTsv(await runTesseract(options, ['stdin', 'stdout', '-l', 'eng+hin', '--dpi', '300', '--psm', '3', '-c', 'tessedit_create_tsv=1'], prepared.data, deadline), options.maxChars - chars);
+    locations.push(...result.locations.map((entry) => ({ ...entry, page })));
     texts.push(result.text); chars += result.text.length;
     confidenceSum += result.confidence * result.text.length; words += result.text.length;
     if (result.truncated) reasons.push('ocr_text_truncated');
   };
-  if (options.kind === 'image') await readImage(data);
+  if (options.kind === 'image') await readImage(data, 1);
   else {
     const parser = new PDFParse({ data, verbosity: 0, isEvalSupported: false, useWorkerFetch: false,
       maxImageSize: 20_000_000, canvasMaxAreaInBytes: 80_000_000 });
@@ -76,7 +84,7 @@ export async function recognizeLocally(data: Buffer, options: OcrOptions): Promi
         if (!screenshot || !screenshot.data.length || screenshot.data.length > 24_000_000) {
           reasons.push('ocr_page_render_failed'); continue;
         }
-        await readImage(Buffer.from(screenshot.data));
+        await readImage(Buffer.from(screenshot.data), page);
       }
     } finally { await parser.destroy(); }
   }
@@ -86,7 +94,7 @@ export async function recognizeLocally(data: Buffer, options: OcrOptions): Promi
   const confidence = words ? confidenceSum / words : 0;
   if (!text.trim()) reasons.push('no_readable_text');
   if (confidence < 0.7) reasons.push('ocr_low_confidence');
-  return { text, confidence, complete: reasons.length === 0, reviewReasons: [...new Set(reasons)] };
+  return { text, confidence, complete: reasons.length === 0, reviewReasons: [...new Set(reasons)], locations, preprocessing };
 }
 
 async function main(): Promise<void> {
@@ -111,6 +119,7 @@ async function main(): Promise<void> {
 }
 
 if (typeof require !== 'undefined' && require.main === module) {
+  installNetworkGuard();
   process.on('SIGTERM', () => { activeChild?.kill('SIGKILL'); process.exit(1); });
   void main().catch((error: unknown) => {
     const allowed = new Set(['ocr_timeout', 'ocr_unavailable', 'ocr_output_limit', 'ocr_failed', 'ocr_input_limit', 'ocr_image_dimensions_unsupported']);

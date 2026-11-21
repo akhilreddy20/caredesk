@@ -1,0 +1,9 @@
+SYNTHETIC TEST DOCUMENT
+Health insurance policy
+Provider: Star Health
+Insured person: Ramesh Kumar
+Policy number: SH-2026-008844
+Issue date: 01/01/2026
+Policy expiry date: 31/12/2026
+Annual premium: Rs. 18,420
+Covered persons: Ramesh Kumar

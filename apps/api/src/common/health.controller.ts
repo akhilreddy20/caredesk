@@ -18,9 +18,9 @@ export class HealthController {
     const redisReady = redis.status === 'fulfilled' && redis.value;
     const ready = dbReady && redisReady;
     response.status(ready ? 200 : 503);
-    return { status: ready ? 'ok' : 'degraded', phase: 2, processingMode: this.config.get<string>('EXTRACTION_MODE', 'rules'),
-      externalAi: { configured: Boolean(this.config.get<string>('EXTERNAL_AI_API_KEY') && this.config.get<string>('EXTERNAL_AI_MODEL')),
-        serverBlocked: this.config.get<boolean>('LOCAL_ONLY_MODE', false), requiresUserConsent: true, requiresDocumentApproval: true },
+    return { status: ready ? 'ok' : 'degraded', phase: 2, processingMode: 'rules',
+      externalAi: { configured: false, serverBlocked: true, requiresUserConsent: false, requiresDocumentApproval: false, available: false },
+      networkPolicy: 'google-apis-and-loopback-storage-only',
       database: dbReady ? 'ok' : 'unavailable', redis: redisReady ? 'ok' : 'unavailable' };
   }
 }

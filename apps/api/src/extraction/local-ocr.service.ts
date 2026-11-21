@@ -57,7 +57,7 @@ export class LocalOcrService {
       child.on('error', () => finish(failed('ocr_unavailable'), true));
       child.stdout.on('data', (chunk: Buffer) => {
         bytes += chunk.length;
-        if (bytes > options.maxChars * 8 + 10000) finish(failed('ocr_output_limit'), true);
+        if (bytes > options.maxChars * 40 + 20000) finish(failed('ocr_output_limit'), true);
         else chunks.push(chunk);
       });
       child.stderr.on('data', () => undefined);
@@ -70,6 +70,9 @@ export class LocalOcrService {
           if (typeof value.text !== 'string' || value.text.length > options.maxChars || typeof value.complete !== 'boolean' ||
             typeof value.confidence !== 'number' || value.confidence < 0 || value.confidence > 1 || !Array.isArray(value.reviewReasons) ||
             value.reviewReasons.some((reason) => typeof reason !== 'string' || !/^[a-z_]+$/.test(reason))) throw new Error();
+          if (value.locations && (!Array.isArray(value.locations) || value.locations.length > options.maxChars || value.locations.some((entry) =>
+            !Number.isInteger(entry.page) || entry.page < 1 || entry.page > options.maxPages || !Number.isInteger(entry.line) || entry.line < 1 ||
+            typeof entry.text !== 'string' || entry.text.length > options.maxChars || !Number.isFinite(entry.ocrConfidence) || entry.ocrConfidence < 0 || entry.ocrConfidence > 1))) throw new Error();
           finish(value);
         } catch { finish(failed('ocr_failed')); }
       });

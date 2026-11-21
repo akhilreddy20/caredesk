@@ -194,8 +194,8 @@ afterAll(async () => {
 describe('real Nest HTTP application with isolated external services', () => {
   it('serves health, protects private routes, and never exposes stored credentials from getMe', async () => {
     const health = await request(server).get('/health').expect(200);
-    expect(health.body).toEqual({ status: 'ok', phase: 2, processingMode: 'rules',
-      externalAi: { configured: false, serverBlocked: false, requiresUserConsent: true, requiresDocumentApproval: true }, database: 'ok', redis: 'ok' });
+    expect(health.body).toEqual({ status: 'ok', phase: 2, processingMode: 'rules', networkPolicy: 'google-apis-and-loopback-storage-only',
+      externalAi: { configured: false, serverBlocked: true, requiresUserConsent: false, requiresDocumentApproval: false, available: false }, database: 'ok', redis: 'ok' });
     expect(health.headers['cache-control']).toBe('no-store');
     await request(server).get('/api/users/me').expect(401);
     await request(server).get('/api/items').expect(401);

@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { extractionOutputSchema, type ExtractionOutput, type FamilyMember, type ItemStatus } from '@caredesk/shared';
 import type { QueryResultRow } from 'pg';
 import { ZodError } from 'zod';
@@ -11,6 +11,7 @@ import { LinkingService } from '../linking/linking.service';
 import type { LinkConflict, ProposedLink } from '../linking/linking.rules';
 import { buildFamilyOverview, type OverviewDocument } from './coverage';
 import { documentFieldsPatchSchema, storedFieldsPatchSchema } from './documents.dto';
+import { CorrectionsService } from '../corrections/corrections.service';
 
 interface DocumentRow extends QueryResultRow {
   id: string;
@@ -29,6 +30,7 @@ interface DocumentRow extends QueryResultRow {
   in_scope: boolean;
   review_reasons: string[];
   failure_reason: string | null;
+  email_sender: string | null;
   extraction_id: string | null;
   member_id: string | null;
   fields: unknown;
@@ -58,7 +60,7 @@ interface MemberRow extends QueryResultRow {
 const DOCUMENT_COLUMNS = `
   i.id, i.user_id, i.title, i.mime_type, i.source_type, i.external_link, i.status,
   i.modified_at, i.created_at, i.processed_at, i.content_version, i.processed_version,
-  i.correction_version, i.in_scope, i.review_reasons, i.failure_reason,
+  i.correction_version, i.in_scope, i.review_reasons, i.failure_reason, i.email_sender,
   e.id AS extraction_id, e.member_id, e.fields, e.covered_member_ids,
   e.assignment_score, e.assignment_reason, e.manual_overrides, e.updated_at`;
 
@@ -69,6 +71,7 @@ export class DocumentsService {
     @Inject(RecordStoreService) private readonly records: RecordStoreService,
     @Inject(LinkingService) private readonly linking: LinkingService,
     @Inject(ActionsService) private readonly actions: ActionsService,
+    @Optional() @Inject(CorrectionsService) private readonly corrections?: CorrectionsService,
   ) {}
 
   private async ownedDocument(userId: string, itemId: string): Promise<DocumentRow> {
@@ -141,7 +144,7 @@ export class DocumentsService {
       || (!initial && row.processed_version !== row.content_version)) {
       throw new ConflictException('The source changed or is being processed. Sync it and reload before correcting.');
     }
-    const { reviewed, ...changes } = patch.data;
+    const { reviewed, learn, ...changes } = patch.data;
     if (initial && (reviewed !== true || changes.doc_type === undefined)) {
       throw new BadRequestException('Choose a document type and confirm manual review before creating its record.');
     }
@@ -158,6 +161,10 @@ export class DocumentsService {
     if (!validated.success) throw new BadRequestException(validated.error.issues.map((issue) => issue.message));
     // Persist only the redacted version of each override; it survives later source reprocessing.
     const redactedOverrides = Object.fromEntries(Object.keys(overrides).map((key) => [key, validated.data[key as keyof typeof validated.data]]));
+    const correctionContext = { userId, itemId, contentVersion: row.content_version, correctionVersion: row.correction_version };
+    if (learn?.length && !this.corrections) throw new BadRequestException('Correction-rule learning is unavailable.');
+    const learned = this.corrections ? await this.corrections.prepareLearning(correctionContext,
+      base.success ? base.data : emptyExtraction(), changes, learn, validated.data.provider, row.email_sender) : [];
     const saved = await this.records.persist({
       userId, itemId, contentVersion: row.content_version, correctionVersion: row.correction_version,
       sourceType: row.source_type, fields: validated.data,
@@ -167,6 +174,7 @@ export class DocumentsService {
         !['low_confidence', 'missing_expiry_date', 'date_order_conflict'].includes(reason)
         && !reason.startsWith('person_') && !reason.startsWith('covered_person_')),
       manualOverrides: redactedOverrides, correction: true,
+      ...(learned.length ? { onPersist: (client) => this.corrections!.commitLearning(client, correctionContext, learned) } : {}),
     });
     if (!saved) throw new ConflictException('The source or corrections changed during saving. Reload and try again.');
     await this.linking.rebuild(userId);

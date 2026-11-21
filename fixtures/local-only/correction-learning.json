@@ -1,0 +1,241 @@
+{
+  "synthetic": true,
+  "provider": "Suraksha Mutual",
+  "description": "Exactly five source-backed corrections; four different documents held out until evaluation.",
+  "corrections": [
+    {
+      "id": "teaching-1",
+      "provider": "Suraksha Mutual",
+      "expectedMemberRelation": "father",
+      "text": "Health insurance policy\nProvider: Suraksha Mutual\nInsured person: Ramesh Kumar\nPolicy number: SM-2026-009911\nIssue date: 01/01/2026\nCover checkpoint: 25/01/2027\nAnnual premium: INR 14100\nCovered persons: Ramesh Kumar\n",
+      "expected": {
+        "doc_type": "health_insurance",
+        "person_name": "Ramesh Kumar",
+        "provider": "Suraksha Mutual",
+        "reference_last4": "9911",
+        "amount": {
+          "value": 14100,
+          "currency": "INR"
+        },
+        "issue_date": "2026-01-01",
+        "expiry_date": "2027-01-25",
+        "due_date": null,
+        "covered_persons": [
+          "Ramesh Kumar"
+        ],
+        "vehicle_reg": null
+      },
+      "correction": {
+        "field": "expiry_date",
+        "label": "Cover checkpoint",
+        "value": "2027-01-25"
+      }
+    },
+    {
+      "id": "teaching-2",
+      "provider": "Suraksha Mutual",
+      "expectedMemberRelation": "father",
+      "text": "Health insurance policy\nProvider: Suraksha Mutual\nInsured person: Ramesh Kumar\nPolicy number: SM-2026-009911\nIssue date: 01/01/2026\nCover checkpoint: 25/02/2027\nAnnual premium: INR 14200\nCovered persons: Ramesh Kumar\n",
+      "expected": {
+        "doc_type": "health_insurance",
+        "person_name": "Ramesh Kumar",
+        "provider": "Suraksha Mutual",
+        "reference_last4": "9911",
+        "amount": {
+          "value": 14200,
+          "currency": "INR"
+        },
+        "issue_date": "2026-01-01",
+        "expiry_date": "2027-02-25",
+        "due_date": null,
+        "covered_persons": [
+          "Ramesh Kumar"
+        ],
+        "vehicle_reg": null
+      },
+      "correction": {
+        "field": "expiry_date",
+        "label": "Cover checkpoint",
+        "value": "2027-02-25"
+      }
+    },
+    {
+      "id": "teaching-3",
+      "provider": "Suraksha Mutual",
+      "expectedMemberRelation": "father",
+      "text": "Health insurance policy\nProvider: Suraksha Mutual\nInsured person: Ramesh Kumar\nPolicy number: SM-2026-009911\nIssue date: 01/01/2026\nCover checkpoint: 25/03/2027\nAnnual premium: INR 14300\nCovered persons: Ramesh Kumar\n",
+      "expected": {
+        "doc_type": "health_insurance",
+        "person_name": "Ramesh Kumar",
+        "provider": "Suraksha Mutual",
+        "reference_last4": "9911",
+        "amount": {
+          "value": 14300,
+          "currency": "INR"
+        },
+        "issue_date": "2026-01-01",
+        "expiry_date": "2027-03-25",
+        "due_date": null,
+        "covered_persons": [
+          "Ramesh Kumar"
+        ],
+        "vehicle_reg": null
+      },
+      "correction": {
+        "field": "expiry_date",
+        "label": "Cover checkpoint",
+        "value": "2027-03-25"
+      }
+    },
+    {
+      "id": "teaching-4",
+      "provider": "Suraksha Mutual",
+      "expectedMemberRelation": "father",
+      "text": "Health insurance policy\nProvider: Suraksha Mutual\nInsured person: Ramesh Kumar\nPolicy number: SM-2026-009911\nIssue date: 01/01/2026\nCover checkpoint: 25/04/2027\nAnnual premium: INR 14400\nCovered persons: Ramesh Kumar\n",
+      "expected": {
+        "doc_type": "health_insurance",
+        "person_name": "Ramesh Kumar",
+        "provider": "Suraksha Mutual",
+        "reference_last4": "9911",
+        "amount": {
+          "value": 14400,
+          "currency": "INR"
+        },
+        "issue_date": "2026-01-01",
+        "expiry_date": "2027-04-25",
+        "due_date": null,
+        "covered_persons": [
+          "Ramesh Kumar"
+        ],
+        "vehicle_reg": null
+      },
+      "correction": {
+        "field": "expiry_date",
+        "label": "Cover checkpoint",
+        "value": "2027-04-25"
+      }
+    },
+    {
+      "id": "teaching-5",
+      "provider": "Suraksha Mutual",
+      "expectedMemberRelation": "father",
+      "text": "Health insurance policy\nProvider: Suraksha Mutual\nInsured person: Ramesh Kumar\nPolicy number: SM-2026-009911\nIssue date: 01/01/2026\nCover checkpoint: 25/05/2027\nAnnual premium: INR 14500\nCovered persons: Ramesh Kumar\n",
+      "expected": {
+        "doc_type": "health_insurance",
+        "person_name": "Ramesh Kumar",
+        "provider": "Suraksha Mutual",
+        "reference_last4": "9911",
+        "amount": {
+          "value": 14500,
+          "currency": "INR"
+        },
+        "issue_date": "2026-01-01",
+        "expiry_date": "2027-05-25",
+        "due_date": null,
+        "covered_persons": [
+          "Ramesh Kumar"
+        ],
+        "vehicle_reg": null
+      },
+      "correction": {
+        "field": "expiry_date",
+        "label": "Cover checkpoint",
+        "value": "2027-05-25"
+      }
+    }
+  ],
+  "heldOut": [
+    {
+      "id": "held-out-7",
+      "provider": "Suraksha Mutual",
+      "expectedMemberRelation": "father",
+      "text": "Health insurance policy\nProvider: Suraksha Mutual\nInsured person: Ramesh Kumar\nPolicy number: SM-2026-009911\nIssue date: 01/01/2026\nCover checkpoint: 25/07/2027\nAnnual premium: INR 16700\nCovered persons: Ramesh Kumar\n",
+      "expected": {
+        "doc_type": "health_insurance",
+        "person_name": "Ramesh Kumar",
+        "provider": "Suraksha Mutual",
+        "reference_last4": "9911",
+        "amount": {
+          "value": 16700,
+          "currency": "INR"
+        },
+        "issue_date": "2026-01-01",
+        "expiry_date": "2027-07-25",
+        "due_date": null,
+        "covered_persons": [
+          "Ramesh Kumar"
+        ],
+        "vehicle_reg": null
+      }
+    },
+    {
+      "id": "held-out-8",
+      "provider": "Suraksha Mutual",
+      "expectedMemberRelation": "father",
+      "text": "Health insurance policy\nProvider: Suraksha Mutual\nInsured person: Ramesh Kumar\nPolicy number: SM-2026-009911\nIssue date: 01/01/2026\nCover checkpoint: 25/08/2027\nAnnual premium: INR 16800\nCovered persons: Ramesh Kumar\n",
+      "expected": {
+        "doc_type": "health_insurance",
+        "person_name": "Ramesh Kumar",
+        "provider": "Suraksha Mutual",
+        "reference_last4": "9911",
+        "amount": {
+          "value": 16800,
+          "currency": "INR"
+        },
+        "issue_date": "2026-01-01",
+        "expiry_date": "2027-08-25",
+        "due_date": null,
+        "covered_persons": [
+          "Ramesh Kumar"
+        ],
+        "vehicle_reg": null
+      }
+    },
+    {
+      "id": "held-out-9",
+      "provider": "Suraksha Mutual",
+      "expectedMemberRelation": "father",
+      "text": "Health insurance policy\nProvider: Suraksha Mutual\nInsured person: Ramesh Kumar\nPolicy number: SM-2026-009911\nIssue date: 01/01/2026\nCover checkpoint: 25/09/2027\nAnnual premium: INR 16900\nCovered persons: Ramesh Kumar\n",
+      "expected": {
+        "doc_type": "health_insurance",
+        "person_name": "Ramesh Kumar",
+        "provider": "Suraksha Mutual",
+        "reference_last4": "9911",
+        "amount": {
+          "value": 16900,
+          "currency": "INR"
+        },
+        "issue_date": "2026-01-01",
+        "expiry_date": "2027-09-25",
+        "due_date": null,
+        "covered_persons": [
+          "Ramesh Kumar"
+        ],
+        "vehicle_reg": null
+      }
+    },
+    {
+      "id": "held-out-10",
+      "provider": "Suraksha Mutual",
+      "expectedMemberRelation": "father",
+      "text": "Health insurance policy\nProvider: Suraksha Mutual\nInsured person: Ramesh Kumar\nPolicy number: SM-2026-009911\nIssue date: 01/01/2026\nCover checkpoint: 25/10/2027\nAnnual premium: INR 17000\nCovered persons: Ramesh Kumar\n",
+      "expected": {
+        "doc_type": "health_insurance",
+        "person_name": "Ramesh Kumar",
+        "provider": "Suraksha Mutual",
+        "reference_last4": "9911",
+        "amount": {
+          "value": 17000,
+          "currency": "INR"
+        },
+        "issue_date": "2026-01-01",
+        "expiry_date": "2027-10-25",
+        "due_date": null,
+        "covered_persons": [
+          "Ramesh Kumar"
+        ],
+        "vehicle_reg": null
+      }
+    }
+  ]
+}

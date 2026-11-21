@@ -137,7 +137,7 @@ The main set contains the original eight fixtures plus two separate readable PNG
 | Person-assignment accuracy | 10/10 (100%) | 8/8 (100%) | 2/2 (100%) |
 | Needs-review rate | **2/10 (20%)** | 2/8 (25%) | 0/2 (0%) |
 | Failed documents | 0 | 0 | 0 |
-| Mean elapsed time per document | 289.281 ms | 117.649 ms | 975.811 ms |
+| Mean elapsed time per document | 278.237 ms | 114.687 ms | 932.438 ms |
 
 The assignment total includes one correctly unassigned document. Excluding that expected abstention, named-person assignment is **9/9**. Review rates include extraction, assignment and deterministic triage; this benchmark explicitly allows the synthetic sender domains `starhealth.example`, `seva-labs.example` and `hdfcergo.example`.
 
@@ -179,7 +179,7 @@ Five source-validated corrections for the synthetic provider **Suraksha Mutual**
 | Document-type accuracy | 4/4 (100%) | 4/4 (100%) |
 | Person-assignment accuracy | 4/4 (100%) | 4/4 (100%) |
 | Needs-review rate | 4/4 (100%) | **0/4 (0%)** |
-| Mean elapsed time per document | 1.806 ms | 2.457 ms |
+| Mean elapsed time per document | 1.975 ms | 1.850 ms |
 
 The observed field-accuracy improvement is **10 percentage points**. Teaching dates and held-out dates differ, so applying the learned label must locate each document's new value. This experiment establishes one provider's label-learning behavior, not improvement across unseen provider layouts.
 
@@ -193,9 +193,9 @@ The local classifier's training corpus is separate from these evaluation documen
 
 | Check | Recorded result |
 | --- | --- |
-| `pnpm check:no-ai` | Passed: 121 runtime source files, workspace manifests, lockfile and 436 installed dependency directories inspected; no prohibited AI SDK detected. |
+| `pnpm check:no-ai` | Passed: 122 runtime source files, workspace manifests, lockfile and 436 installed dependency directories inspected; no prohibited AI SDK detected. |
 | Guard/migration regression runner | 4/4 tests passed, including rejection of SDK aliases, transitive dependencies, direct network calls and remote migration URLs. |
-| Application regression suite | **507/507 tests passed across 39 test files**, including 20 runtime-network checks, local parsing, correction learning/deletion, tenant isolation, migration preservation and nine end-to-end cases. |
+| Application regression suite | **544/544 tests passed across 40 test files**, including 20 runtime-network checks, local parsing, correction learning/deletion, tenant isolation, migration preservation, private vehicle identity checks and nine end-to-end cases. |
 | `pnpm typecheck` | Passed for shared types, API and frontend. |
 | `pnpm build` | Passed for shared types, API and frontend. Vite emitted non-blocking third-party annotation and bundle-size warnings. |
 | `pnpm dev` startup smoke | Frontend HTTP 200; unauthenticated API/settings HTTP 401; proxied health HTTP 503 correctly reported the intentionally absent PostgreSQL/Redis services. Production network guard active, rules-only processing, external AI unavailable. |

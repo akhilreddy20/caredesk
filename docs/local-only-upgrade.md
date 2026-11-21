@@ -1,6 +1,6 @@
 # Upgrade CareDesk to strict local-only processing
 
-`CareDesk-local-only.zip` contains full source under `CareDesk/`, update patches under `upgrade/`, this guide as `UPDATE-WINDOWS.md`, and verification outputs. The main patch `CareDesk-local-only.patch` targets the previous local-first release, commit `769b8e1fa021599325d9c40138a384ddb0865738`. The optional `CareDesk-local-only-from-phase2.patch` targets the original Phase 2 source.
+`CareDesk-local-only.zip` contains full source under `CareDesk/`, update patches under `upgrade/`, this guide as `UPDATE-WINDOWS.md`, and verification outputs. The main patch `CareDesk-local-only.patch` targets the previous local-first release, commit `769b8e1fa021599325d9c40138a384ddb0865738`. The optional `CareDesk-local-only-from-model-free.patch` targets the earlier model-free release (`d1f91d4b6e8226e6fa7cc93cc546f3a23777212c`), and `CareDesk-local-only-from-phase2.patch` targets the original Phase 2 source.
 
 This release removes all LLM/model endpoints and external-AI options. It enforces rules extraction and loopback PostgreSQL/Redis. Keeping a remote Supabase URL active is no longer supported.
 
@@ -32,7 +32,7 @@ Expand-Archive -LiteralPath $downloadZip -DestinationPath $updateRoot -Force -Er
 Set-Location -LiteralPath $projectPath -ErrorAction Stop
 
 $updatePatch = $null
-foreach ($patchName in @("CareDesk-local-only.patch", "CareDesk-local-only-from-phase2.patch")) {
+foreach ($patchName in @("CareDesk-local-only.patch", "CareDesk-local-only-from-model-free.patch", "CareDesk-local-only-from-phase2.patch")) {
     $candidate = Join-Path $updateRoot "upgrade\$patchName"
     if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
     git apply --check "$candidate" 2>$null

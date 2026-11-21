@@ -399,7 +399,7 @@ export function DocumentReviewPage() {
               <small>{link.reason}</small>
             </li>)}</ul>
           </section>}
-          <div className="review-privacy"><ShieldCheck size={17} /><p>{t("CareDesk keeps fields and short excerpts locally. No language model or AI service receives your documents.", "CareDesk जानकारी और छोटे अंश स्थानीय रूप से रखता है। दस्तावेज़ किसी भाषा मॉडल या AI सेवा को नहीं भेजे जाते।")}</p></div>
+          <div className="review-privacy"><ShieldCheck size={17} /><p>{t("CareDesk processes documents on its app server and stores fields and short excerpts in the configured database, including Supabase. No language model or external AI service receives your documents.", "CareDesk ऐप सर्वर पर दस्तावेज़ पढ़कर जानकारी और छोटे अंश चुने हुए डेटाबेस में सहेजता है, जिसमें Supabase भी शामिल है। दस्तावेज़ किसी भाषा मॉडल या बाहरी AI सेवा को नहीं भेजे जाते।")}</p></div>
         </aside>
       </div>
       <div className="review-bottom-note"><Check size={16} /><span>{t("Only verified facts should drive a reminder.", "रिमाइंडर केवल पुष्टि की गई जानकारी पर आधारित होना चाहिए।")}</span></div>

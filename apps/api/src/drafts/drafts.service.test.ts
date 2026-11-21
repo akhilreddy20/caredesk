@@ -28,7 +28,7 @@ describe('local template drafts', () => {
     await expect(service.get('owner', 'doc', { kind: 'custom', prompt: 'send it' })).rejects.toThrow('supported draft');
   });
   it('keeps the legacy polish endpoint permanently disabled regardless of revisions or old consent', async () => {
-    await expect(service.polish('owner', 'doc', { kind: 'renewal_email', language: 'en', contentVersion: 'source-v1', correctionVersion: 2 })).rejects.toThrow('local-only');
+    await expect(service.polish('owner', 'doc', { kind: 'renewal_email', language: 'en', contentVersion: 'source-v1', correctionVersion: 2 })).rejects.toThrow('external AI are unavailable');
     expect(documents.get).not.toHaveBeenCalled();
   });
 });

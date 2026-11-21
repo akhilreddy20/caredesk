@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { DatabaseService } from '../common/database.service';
 import { PrivacyService } from './privacy.service';
 
-describe('permanent local-only privacy contract', () => {
+describe('permanent no-AI privacy contract', () => {
   let database: PGlite;
   let service: PrivacyService;
   let owner: string;
@@ -40,12 +40,35 @@ describe('permanent local-only privacy contract', () => {
       globalLocalOnly: true, allowExternalAi: false, externalAiEffective: false, externalConfigured: false,
       externalProvider: null, externalModel: null, localModelEndpoint: '', storageMode: 'local' });
   });
+  it('discloses Supabase storage and private Docker Redis without enabling AI or exposing credentials', async () => {
+    config.set('DATABASE_URL', 'postgresql://operator:synthetic-private-password@db.synthetic-project.supabase.co:5432/postgres?sslmode=verify-full');
+    config.set('REDIS_URL', 'redis://redis:6379');
+    const settings = await service.getSettings(owner);
+    expect(settings).toMatchObject({ databaseLocation: 'remote', redisLocation: 'remote', storageMode: 'remote',
+      extractionMode: 'rules', localOnly: true, globalLocalOnly: true, allowExternalAi: false,
+      externalAiEffective: false, externalConfigured: false, externalProvider: null, externalModel: null });
+    const outbound = settings.disclosures.outbound.join(' ');
+    expect(outbound).toContain('verified TLS to the configured Supabase PostgreSQL database');
+    expect(outbound).toContain('private Redis on this deployment’s Docker network');
+    expect(outbound).toContain('run on the CareDesk app server');
+    expect(outbound).toContain('Your browser receives');
+    expect(outbound).not.toMatch(/refuses startup|storage stay|nothing leaves/);
+    expect(JSON.stringify(settings)).not.toContain('synthetic-private-password');
+    expect(JSON.stringify(settings)).not.toContain('synthetic-project');
+  });
+  it('distinguishes server storage from the user device and private queue placement', async () => {
+    config.set('REDIS_URL', 'redis://redis:6379');
+    const settings = await service.getSettings(owner);
+    expect(settings).toMatchObject({ databaseLocation: 'loopback', redisLocation: 'remote', storageMode: 'local' });
+    expect(settings.disclosures.outbound.join(' ')).toContain('This is server storage, not storage on your device');
+    expect(settings.disclosures.outbound.join(' ')).toContain('private Redis');
+  });
   it('ignores historical account opt-ins and old server flags', async () => {
     await database.query('UPDATE users SET local_only=false,allow_external_ai=true WHERE id=$1', [owner]);
     config.set('LOCAL_ONLY_MODE', false); config.set('EXTRACTION_MODE', 'hybrid'); config.set('EXTERNAL_AI_API_KEY', 'synthetic-unused');
     expect(await service.getSettings(owner)).toMatchObject({ localOnly: true, allowExternalAi: false, extractionMode: 'rules', externalAiEffective: false });
-    await expect(service.updateSettings(owner, { localOnly: false, allowExternalAi: true })).rejects.toThrow('local-only');
-    await expect(service.createApproval(owner, { itemId: item })).rejects.toThrow('local-only');
+    await expect(service.updateSettings(owner, { localOnly: false, allowExternalAi: true })).rejects.toThrow('external AI are unavailable');
+    await expect(service.createApproval(owner, { itemId: item })).rejects.toThrow('external AI are unavailable');
   });
   it('permits safe sender changes and permanently normalizes stored preferences', async () => {
     await database.query('UPDATE users SET local_only=false,allow_external_ai=true WHERE id=$1', [owner]);
@@ -82,7 +105,7 @@ describe('permanent local-only privacy contract', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected network'));
     try {
       await service.getSettings(owner); await service.updateSettings(owner, { localOnly: true });
-      await expect(service.createApproval(owner, {})).rejects.toThrow('local-only');
+      await expect(service.createApproval(owner, {})).rejects.toThrow('external AI are unavailable');
       expect(fetchSpy).not.toHaveBeenCalled();
     } finally { fetchSpy.mockRestore(); }
   });

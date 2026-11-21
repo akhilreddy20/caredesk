@@ -22,6 +22,7 @@ export type AiApprovalInput = z.infer<typeof aiApprovalSchema>;
 
 export interface PrivacySettings {
   extractionMode: ExtractionMode;
+  /** Legacy no-AI flags; these do not assert that storage is on the user's device. */
   localOnly: boolean;
   allowExternalAi: boolean;
   globalLocalOnly: boolean;
@@ -33,7 +34,9 @@ export interface PrivacySettings {
   hybridThreshold: number;
   senderAllowlist: string[];
   databaseLocation: 'loopback' | 'remote';
+  /** `remote` includes the allowed private Docker Redis host; it is not hosted Redis. */
   redisLocation: 'loopback' | 'remote';
+  /** Persistent PostgreSQL location relative to the app server, excluding the private queue. */
   storageMode: 'local' | 'remote';
   localModelEndpoint: string;
   ocrEnabled: boolean;

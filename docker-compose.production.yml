@@ -1,0 +1,62 @@
+name: caredesk
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runtime
+    image: caredesk:production
+    env_file:
+      - .env.production
+    environment:
+      NODE_ENV: production
+      PORT: "3001"
+      DATABASE_SSL_MODE: verify-full
+      REDIS_URL: redis://redis:6379
+      EXTRACTION_MODE: rules
+      LOCAL_ONLY_MODE: "true"
+    ports:
+      # HTTPS terminates at a reverse proxy on this host. Do not expose 3001.
+      - "127.0.0.1:3001:3001"
+    volumes:
+      - ./certs:/run/caredesk-certs:ro
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    init: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - application
+      - redis_private
+    restart: unless-stopped
+    stop_grace_period: 45s
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "yes", "--appendfsync", "everysec"]
+    volumes:
+      - caredesk-production-redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    # No host port and no outward network: only the CareDesk app can reach it.
+    networks:
+      - redis_private
+    restart: unless-stopped
+
+networks:
+  application:
+  redis_private:
+    internal: true
+
+volumes:
+  caredesk-production-redis:

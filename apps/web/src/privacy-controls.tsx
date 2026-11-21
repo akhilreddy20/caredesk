@@ -11,7 +11,7 @@ export function ProcessingModeBadge() {
   const { t } = useLanguage();
   const settings = useGetPrivacySettingsQuery(undefined, { refetchOnFocus: true });
   const current = settings.data;
-  const mode = t("Local rules", "स्थानीय नियम");
+  const mode = t("Server rules + OCR", "सर्वर नियम + OCR");
   const gate = current ? t("No language models", "कोई भाषा मॉडल नहीं") : t("Status unavailable", "स्थिति उपलब्ध नहीं");
   return <Link to="/settings" className="processing-mode-badge"
     aria-label={`${t("Privacy settings", "गोपनीयता सेटिंग्स")}: ${current ? `${mode} · ${gate}` : gate}`}>
@@ -52,7 +52,7 @@ export function DeleteDataControl({ placement = "footer" }: { placement?: "foote
           "This deletes your family profiles, Google connection, extracted records, short excerpts, learned correction rules and audit history from CareDesk. Your original Drive files and Gmail messages remain in Google. No message is sent.",
           "इससे CareDesk में परिवार की प्रोफ़ाइल, Google कनेक्शन, निकाली गई जानकारी, छोटे अंश, सीखे हुए सुधार नियम और ऑडिट इतिहास हटेंगे। Google Drive की मूल फ़ाइलें और Gmail ईमेल बने रहेंगे। कोई संदेश नहीं भेजा जाएगा।",
         )}</p>
-        <p>{t("Deleting CareDesk data does not remove the host's existing backups or erase historical requests made by an older release.", "इससे बाहरी प्रदाता को पहले भेजा गया अनुरोध वापस नहीं आता और होस्ट के पुराने बैकअप नहीं हटते।")}</p>
+        <p>{t("Deleting CareDesk data removes live records from the configured database. Existing app-server or database-provider backups follow the operator's retention policy; historical requests made by older releases cannot be erased here.", "CareDesk डेटा हटाने से चुने हुए डेटाबेस के सक्रिय रिकॉर्ड हटते हैं। ऐप सर्वर या डेटाबेस प्रदाता के पुराने बैकअप संचालक की नीति के अनुसार रहते हैं; पुराने संस्करणों के ऐतिहासिक अनुरोध यहाँ से नहीं मिटाए जा सकते।")}</p>
         <label className="field-label" htmlFor={`delete-confirmation-${placement}`}>{t("Type DELETE to confirm", "पुष्टि के लिए DELETE लिखें")}</label>
         <input id={`delete-confirmation-${placement}`} autoComplete="off" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} disabled={deletion.isLoading} />
         {error && <Notice>{error}</Notice>}

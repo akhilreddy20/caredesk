@@ -1,4 +1,4 @@
-name: Local-only checks
+name: CareDesk no-AI checks
 on:
   push:
   pull_request:
@@ -22,3 +22,5 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - run: pnpm eval:extraction --report=extraction-evaluation.json
+      - name: Build production container with local OCR
+        run: docker build --tag caredesk:ci .

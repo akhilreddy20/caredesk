@@ -7,7 +7,7 @@ import { DatabaseService } from '../common/database.service';
 interface SettingsRow { sender_allowlist: string[] }
 interface ItemRow { id: string; content_version: string; correction_version: number; in_scope: boolean; status: DocumentAiStatus['status'] }
 const timestamp = (value: Date | string | null): string | null => value ? new Date(value).toISOString() : null;
-export const LOCAL_ONLY_MESSAGE = 'CareDesk is local-only. Language-model processing and external AI are unavailable.';
+export const LOCAL_ONLY_MESSAGE = 'Language-model processing and external AI are unavailable in CareDesk.';
 
 /** Legacy response fields remain stable, but no account or configuration can enable AI. */
 @Injectable()
@@ -29,7 +29,9 @@ export class PrivacyService {
       externalAiEffective: false, externalConfigured: false, externalProviderConfigured: false,
       externalProvider: null, externalModel: null, hybridThreshold: 0.7, localModelEndpoint: '',
       senderAllowlist: row.sender_allowlist, databaseLocation, redisLocation,
-      storageMode: databaseLocation === 'loopback' && redisLocation === 'loopback' ? 'local' : 'remote',
+      // This legacy field describes persistent PostgreSQL storage. Private
+      // Docker DNS for Redis does not mean records are hosted off this server.
+      storageMode: databaseLocation === 'loopback' ? 'local' : 'remote',
       ocrEnabled: this.config.get<boolean>('OCR_ENABLED', true),
       disclosures: {
         stored: [
@@ -48,9 +50,14 @@ export class PrivacyService {
         ],
         outbound: [
           'Google receives read-only OAuth requests, selected folder/message IDs and Gmail search queries. Google returns selected source content.',
-          databaseLocation === 'remote' ? 'A remote database is configured. This local-only release refuses startup with remote storage; migrate deliberately before starting.' : 'Stored records go to PostgreSQL on this server’s loopback interface.',
-          redisLocation === 'remote' ? 'Remote Redis is configured. This local-only release refuses startup with remote Redis.' : 'Queue account/item/revision IDs go to Redis on this server’s loopback interface.',
-          'All reading, OCR, classification, field extraction, linking, actions and template rendering execute locally. No language model or AI provider receives any content.',
+          databaseLocation === 'remote'
+            ? 'Stored account and family data, extracted records, short excerpts, learned rules and audit history are sent over verified TLS to the configured Supabase PostgreSQL database.'
+            : 'Stored records go to PostgreSQL on the app server’s loopback interface. This is server storage, not storage on your device.',
+          redisLocation === 'remote'
+            ? 'Queue account/item/revision IDs and job state go to private Redis on this deployment’s Docker network. Original files and full email bodies are not queued.'
+            : 'Queue account/item/revision IDs and job state go to Redis on the app server’s loopback interface. Original files and full email bodies are not queued.',
+          'Your browser receives the account, family and document records needed for CareDesk pages, plus any template drafts you request.',
+          'OCR, classification, field extraction, linking, actions and template rendering run on the CareDesk app server. No language model or external AI service receives content.',
         ],
       },
     };

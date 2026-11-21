@@ -20,7 +20,7 @@ export class HealthController {
     response.status(ready ? 200 : 503);
     return { status: ready ? 'ok' : 'degraded', phase: 2, processingMode: 'rules',
       externalAi: { configured: false, serverBlocked: true, requiresUserConsent: false, requiresDocumentApproval: false, available: false },
-      networkPolicy: 'google-apis-and-loopback-storage-only',
+      networkPolicy: 'google-apis-and-configured-storage-only',
       database: dbReady ? 'ok' : 'unavailable', redis: redisReady ? 'ok' : 'unavailable' };
   }
 }

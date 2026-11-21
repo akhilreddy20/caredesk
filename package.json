@@ -7,6 +7,7 @@
   "scripts": {
     "check:no-ai": "node scripts/check-no-ai.mjs",
     "dev": "pnpm check:no-ai && pnpm --filter @caredesk/shared build && pnpm --parallel --filter @caredesk/shared --filter @caredesk/api --filter @caredesk/web dev",
+    "start": "node apps/api/dist/main.js",
     "build": "pnpm check:no-ai && pnpm --filter @caredesk/shared build && pnpm --filter @caredesk/api build && pnpm --filter @caredesk/web build",
     "typecheck": "pnpm --filter @caredesk/shared build && pnpm -r typecheck",
     "test": "pnpm check:no-ai && node --test scripts/check-no-ai.test.mjs && pnpm --filter @caredesk/shared build && pnpm --filter @caredesk/api build && pnpm --filter @caredesk/api test",
@@ -16,10 +17,12 @@
     "db:migrate": "node scripts/migrate.mjs",
     "secrets:generate": "node scripts/generate-secrets.mjs"
   },
+  "dependencies": {
+    "dotenv": "^16.6.1",
+    "pg": "^8.16.3"
+  },
   "devDependencies": {
     "@types/node": "^22.15.0",
-    "dotenv": "^16.6.1",
-    "pg": "^8.16.3",
     "typescript": "~5.9.3"
   }
 }

@@ -26,6 +26,9 @@ importers:
       '@caredesk/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@napi-rs/canvas':
+        specifier: 0.1.80
+        version: 0.1.80
       '@nestjs/common':
         specifier: ^11.1.0
         version: 11.2.11(class-transformer@0.5.1)(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2)

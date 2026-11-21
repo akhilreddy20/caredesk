@@ -1,0 +1,242 @@
+[
+  {
+    "type": "health_insurance",
+    "text": "Cashless hospital admission expenses reimbursement inpatient treatment family medical cover"
+  },
+  {
+    "type": "health_insurance",
+    "text": "Hospitalisation cover cashless treatment medical expenses inpatient accommodation benefits"
+  },
+  {
+    "type": "health_insurance",
+    "text": "Family healthcare protection hospitalization reimbursement room rent medical expenses"
+  },
+  {
+    "type": "health_insurance",
+    "text": "अस्पताल उपचार खर्च स्वास्थ्य परिवार भर्ती चिकित्सा कवर"
+  },
+  {
+    "type": "term_insurance",
+    "text": "Life assured nominee death benefit protection sum assured annual instalment"
+  },
+  {
+    "type": "term_insurance",
+    "text": "Pure term death benefit life assured nominee risk protection plan"
+  },
+  {
+    "type": "term_insurance",
+    "text": "Life cover beneficiary assured premium death benefit schedule"
+  },
+  {
+    "type": "term_insurance",
+    "text": "जीवन आश्वासन मृत्यु लाभ नामित व्यक्ति सुरक्षा प्रीमियम"
+  },
+  {
+    "type": "motor_insurance",
+    "text": "Own damage third party private car package vehicle cover"
+  },
+  {
+    "type": "motor_insurance",
+    "text": "Vehicle damage liability third party motor accident protection"
+  },
+  {
+    "type": "motor_insurance",
+    "text": "Car package own damage theft liability cover insured vehicle"
+  },
+  {
+    "type": "motor_insurance",
+    "text": "वाहन क्षति दुर्घटना थर्ड पार्टी मोटर सुरक्षा"
+  },
+  {
+    "type": "rc",
+    "text": "Registered owner chassis engine registration certificate seating capacity"
+  },
+  {
+    "type": "rc",
+    "text": "Vehicle registration transport department chassis engine particulars"
+  },
+  {
+    "type": "rc",
+    "text": "Certificate registration vehicle maker class owner serial chassis"
+  },
+  {
+    "type": "rc",
+    "text": "वाहन पंजीकरण प्रमाणपत्र मालिक इंजन चेसिस परिवहन"
+  },
+  {
+    "type": "puc",
+    "text": "Pollution under control emission test carbon monoxide hydrocarbon certificate"
+  },
+  {
+    "type": "puc",
+    "text": "Emission test certificate pollution carbon monoxide measurement vehicle"
+  },
+  {
+    "type": "puc",
+    "text": "Vehicle pollution testing emission hydrocarbon permissible limits"
+  },
+  {
+    "type": "puc",
+    "text": "प्रदूषण नियंत्रण प्रमाणपत्र वाहन उत्सर्जन जांच"
+  },
+  {
+    "type": "driving_licence",
+    "text": "Driving licence authorised classes motorcycle light motor vehicle"
+  },
+  {
+    "type": "driving_licence",
+    "text": "Licence driving transport authority holder class vehicle authorization"
+  },
+  {
+    "type": "driving_licence",
+    "text": "Driving license entitlement valid classes date birth licence holder"
+  },
+  {
+    "type": "driving_licence",
+    "text": "ड्राइविंग लाइसेंस वाहन चलाने अनुमति धारक"
+  },
+  {
+    "type": "identity",
+    "text": "Aadhaar identity unique identification government resident card"
+  },
+  {
+    "type": "identity",
+    "text": "Permanent account number PAN income tax identity card"
+  },
+  {
+    "type": "identity",
+    "text": "Identity proof resident Aadhaar government identification"
+  },
+  {
+    "type": "identity",
+    "text": "आधार पैन पहचान प्रमाण निवासी कार्ड"
+  },
+  {
+    "type": "rent_agreement",
+    "text": "Rent agreement landlord tenant premises monthly rent lease deposit"
+  },
+  {
+    "type": "rent_agreement",
+    "text": "Lease agreement tenant landlord rental premises security deposit"
+  },
+  {
+    "type": "rent_agreement",
+    "text": "Tenancy rental agreement monthly rent lessor lessee premises"
+  },
+  {
+    "type": "rent_agreement",
+    "text": "किराया समझौता मकान मालिक किरायेदार मासिक किराया"
+  },
+  {
+    "type": "property_tax",
+    "text": "Property tax receipt municipal assessment property ward payment"
+  },
+  {
+    "type": "property_tax",
+    "text": "Municipal property tax paid assessment ward receipt house"
+  },
+  {
+    "type": "property_tax",
+    "text": "House property tax assessment demand municipal receipt"
+  },
+  {
+    "type": "property_tax",
+    "text": "संपत्ति कर रसीद नगरपालिका भुगतान आकलन"
+  },
+  {
+    "type": "utility_bill",
+    "text": "Meter reading units consumed electricity bill account demand charges"
+  },
+  {
+    "type": "utility_bill",
+    "text": "Energy consumption meter units electricity utility charges total due"
+  },
+  {
+    "type": "utility_bill",
+    "text": "Gas supply consumption bill utility customer payment due"
+  },
+  {
+    "type": "utility_bill",
+    "text": "बिजली बिल मीटर रीडिंग यूनिट खपत देय राशि"
+  },
+  {
+    "type": "premium_receipt",
+    "text": "Premium receipt payment received transaction insurer acknowledgement"
+  },
+  {
+    "type": "premium_receipt",
+    "text": "Premium payment receipt amount received policy insurer transaction"
+  },
+  {
+    "type": "premium_receipt",
+    "text": "Receipt annual premium received paid insurance acknowledgement"
+  },
+  {
+    "type": "premium_receipt",
+    "text": "प्रीमियम रसीद भुगतान प्राप्त राशि पॉलिसी"
+  },
+  {
+    "type": "renewal_notice",
+    "text": "Renewal notice premium due renew before payment reminder"
+  },
+  {
+    "type": "renewal_notice",
+    "text": "Premium payment reminder renewal due amount payable deadline"
+  },
+  {
+    "type": "renewal_notice",
+    "text": "Renewal reminder insurance continuation payment notice premium"
+  },
+  {
+    "type": "renewal_notice",
+    "text": "नवीनीकरण सूचना प्रीमियम देय भुगतान अनुस्मारक"
+  },
+  {
+    "type": "lab_report",
+    "text": "Laboratory specimen collected haemoglobin platelets reference range result"
+  },
+  {
+    "type": "lab_report",
+    "text": "Pathology complete blood count test report patient result range"
+  },
+  {
+    "type": "lab_report",
+    "text": "Specimen haemoglobin leukocytes platelets laboratory results reference intervals"
+  },
+  {
+    "type": "lab_report",
+    "text": "जाँच रिपोर्ट हीमोग्लोबिन रक्त नमूना जांच परिणाम"
+  },
+  {
+    "type": "warranty",
+    "text": "Warranty certificate appliance purchase manufacturer repair replacement"
+  },
+  {
+    "type": "warranty",
+    "text": "Warranty card product coverage repair serial guarantee period"
+  },
+  {
+    "type": "warranty",
+    "text": "Manufacturer warranty appliance guarantee repair conditions purchase"
+  },
+  {
+    "type": "warranty",
+    "text": "वारंटी प्रमाणपत्र उपकरण मरम्मत निर्माता गारंटी"
+  },
+  {
+    "type": "other",
+    "text": "Office holiday schedule team picnic invitation lunch meeting"
+  },
+  {
+    "type": "other",
+    "text": "Recipe vegetables cooking instructions shopping ingredients"
+  },
+  {
+    "type": "other",
+    "text": "Personal letter travel diary birthday greeting invitation"
+  },
+  {
+    "type": "other",
+    "text": "छुट्टी निमंत्रण जन्मदिन भोजन यात्रा पत्र"
+  }
+]

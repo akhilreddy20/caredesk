@@ -40,7 +40,24 @@ export const extractionOutputSchema = z.object({
   vehicle_reg: z.string().trim().min(4).max(24).regex(/^[A-Z0-9 -]+$/).nullable(),
   summary: z.string().trim().min(1).max(500).refine((value) => summarySentenceCount(value) <= 2, 'Summary must contain at most two sentences'),
   confidence: z.number().min(0).max(1),
-  evidence: z.array(z.object({ field: evidenceField, quote: z.string().trim().min(1).max(500) }).strict()).max(40),
+  evidence: z.array(z.object({
+    field: evidenceField,
+    quote: z.string().trim().min(1).max(500),
+    // One-based positions; null page means a reflowed email or DOCX, not a PDF page.
+    page: z.number().int().positive().max(100000).nullable().optional(),
+    line: z.number().int().positive().max(1000000).optional(),
+    ocrConfidence: z.number().min(0).max(1).optional(),
+  }).strict()).max(40),
+  // Optional for pre-refactor records; stored in the existing fields JSONB.
+  processing: z.object({
+    engine: z.literal('local_rules'),
+    ocrConfidence: z.number().min(0).max(1).nullable(),
+    classificationConfidence: z.number().min(0).max(1),
+    labelStrength: z.number().min(0).max(1),
+    candidateAgreement: z.number().min(0).max(1),
+    providerProfile: z.string().max(100).nullable(),
+    appliedRuleIds: z.array(z.string().min(1).max(100)).max(100),
+  }).strict().optional(),
 }).strict().superRefine((data, context) => {
   for (const field of ['issue_date', 'expiry_date', 'due_date', 'coverage_start_date'] as const) {
     const date = data[field];

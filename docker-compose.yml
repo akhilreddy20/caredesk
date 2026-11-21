@@ -1,4 +1,21 @@
 services:
+  postgres:
+    # Historical migrations enable pgvector; current search does not use embeddings.
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: caredesk
+      POSTGRES_USER: caredesk
+      POSTGRES_PASSWORD: ${LOCAL_POSTGRES_PASSWORD:-caredesk-local-dev}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - caredesk-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U caredesk -d caredesk"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
   redis:
     image: redis:7.4-alpine
     ports:
@@ -13,4 +30,5 @@ services:
       retries: 10
     restart: unless-stopped
 volumes:
+  caredesk-postgres:
   caredesk-redis:

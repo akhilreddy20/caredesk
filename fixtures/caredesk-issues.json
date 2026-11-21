@@ -1,0 +1,16 @@
+{
+  "synthetic": true,
+  "description": "Independent expected issues for the complete synthetic family on 21/11/2026. Automatic modes may defer issues while records need review. No human corrections are injected by eval:caredesk.",
+  "senderAllowlist": ["example.test"],
+  "expectedIssues": [
+    "expiring:health-dad",
+    "overdue:motor-self-overdue",
+    "payment_due:renewal-dad",
+    "payment_due:renewal-self-unpaid",
+    "mismatch:expiry_date:health-dad+renewal-dad",
+    "mismatch:amount:receipt-dad+renewal-dad",
+    "missing:health_insurance:mother",
+    "missing:motor_insurance:TS09AB1234",
+    "missing:puc:TS09AB1234"
+  ]
+}

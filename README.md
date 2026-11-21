@@ -1,93 +1,84 @@
-# CareDesk — Phase 2, without AI models
+# CareDesk — local-first paperwork care
 
-CareDesk helps an adult manage their family's paperwork from another city. Phase 2 turns selected Drive files and Gmail messages into structured records, family assignments, cross-source links, coverage gaps, and a prioritized action feed through the REST API.
+CareDesk helps an adult manage family paperwork from another city. The action rules remain the core: selected Google Drive files and Gmail messages become family records, links, mismatches, due-date reminders and coverage gaps. Uncertain facts stay under review.
 
-**Working flow:** sign in with Google → add Dad, Mom, and Self → choose a Drive folder and Gmail query/label → preview source metadata → click **Sync and process** → review uncertain records → read the prioritized feed through `GET /api/actions`.
+**Default privacy:** `EXTRACTION_MODE=rules`; local OCR; local PostgreSQL and Redis for new installations; every account starts with **Local-only on** and **Allow external AI off**. No external model credential is required. Google access remains read-only and uses the network. Existing remote database settings are preserved when upgrading; this update does not move existing Supabase data.
 
-The application uses ordinary text readers, explicit parsing rules, deterministic family matching, fixed English/Hindi alert templates, and PostgreSQL keyword search. **No language model, embedding model, OCR model, Anthropic SDK, or Voyage request is used.** No AI-provider credentials are required. Photos and unreadable scans are completed through the document review form; their missing fields are never invented.
+**Working flow:** Google sign-in → family and source selection → **Sources / Sync and process** → review uncertain records → read the prioritized feed through `GET /api/actions`. The review page also prepares English/Hindi template drafts. **Privacy settings** shows the configured extractor, consent controls, storage locations, data disclosures and audit history.
 
-The frontend provides sign-in, onboarding, source previews, sync, and a document-review screen. The action feed and family coverage remain API features; a new action dashboard and outbound notifications are outside this update. Rules run after processing and daily. Google source inventory starts explicitly with sync.
+The privacy refactor first inspected the preceding model-free implementation. It already had local field rules and alert templates, but no first-class inbox triage or renewal/checklist/parent-message draft service. This update adds those requested modules; it does not add message sending or an action dashboard.
 
-## Repository
+## Repository and documentation
 
 | Path | Responsibility |
 | --- | --- |
-| `apps/web` | React, TypeScript, Vite, Tailwind, Redux Toolkit and RTK Query |
-| `apps/api` | NestJS REST API, Google OAuth, source inventory, BullMQ workers, extraction, linking, actions and search |
-| `packages/shared` | Shared domain types, DTO contracts, Zod schemas and formatting utilities |
-| `supabase/migrations` | PostgreSQL schema, tenant constraints, RLS and keyword search index |
-| `scripts/migrate.mjs` | Transactional SQL migrations with checksums and a database lock |
-| `scripts/eval-extraction.mjs` | Expected-versus-actual extraction evaluation over synthetic fixtures |
-| `fixtures` | Synthetic family, source files and independently checked expected fields |
-| `docs/architecture.md` | Phase 1 architecture reference; Phase 2 decisions and API additions are described below |
-| `docs/manual-verification.md` | Phase 1 Google sign-in and source-preview checklist |
-| `docs/verification.md` | Phase 1 verification record; use the Phase 2 commands below for current checks |
-| `docs/phase2-verification.md` | Phase 2 test results, fixture actions, accuracy limits, and remaining live-service checks |
-| `.env.example` | Complete local configuration template |
-| `docker-compose.yml` | Local Redis service |
+| `apps/web` | React, TypeScript, Vite, Tailwind, RTK Query; onboarding, sources, document review and privacy settings |
+| `apps/api` | NestJS REST, Google OAuth, BullMQ, extraction, privacy boundary, triage, drafts, linking, actions and search |
+| `packages/shared` | Domain contracts, extraction/privacy Zod schemas, Indian date/amount utilities |
+| `supabase/migrations` | Immutable, sequential SQL migrations; `0004_local_first_privacy.sql` adds consent and audit data |
+| `fixtures` | Synthetic source documents, expected fields and independent expected issue signatures |
+| `scripts/eval-caredesk.mjs` | Actual rules/local/hybrid comparison; no external provider requests |
+| [`docs/privacy-refactor.md`](docs/privacy-refactor.md) | Detailed architecture, privacy guarantees and limits, evaluation definitions and current verification results |
+| [`docs/local-first-upgrade.md`](docs/local-first-upgrade.md) | Windows upgrade instructions, OCR/local-model setup and database preservation |
+| `.env.example` | Complete configuration for a new local installation |
+| `docker-compose.yml` | Loopback-bound PostgreSQL with pgvector support and Redis, each with a persistent volume |
+
+Earlier `docs/phase2-verification.md` and `docs/model-free-upgrade.md` are historical records for the prior release. Their counts and no-OCR/no-model behavior do not describe this update.
 
 ## 1. Prerequisites
 
-- Node.js **22.12 or newer**.
-- pnpm **11.25.0**, pinned by the root `packageManager` field. If pnpm is missing, run `npm install --global pnpm@11.25.0`.
-- Docker with Compose for local Redis, or an existing Redis instance.
-- A Supabase Postgres project with permission to install the `vector` extension and run migrations. PostgreSQL 15+ and pgvector 0.5.0+ are required.
-- A Google Cloud project and a Google account with Gmail and Drive that you can add as a test user.
-- No AI API key, model download, or GPU is required.
+- Node.js **22.12 or newer** and pnpm **11.25.0**. If needed: `npm install --global pnpm@11.25.0`.
+- Docker with Compose for the supplied PostgreSQL/Redis services, or your own configured services.
+- A Google Cloud project and an account you can add as an OAuth test user.
+- For scans: **Tesseract installed locally with both `eng` and `hin` language data**. CareDesk never downloads OCR data automatically. Text PDF/DOCX/email processing works without OCR; unavailable OCR leaves a reviewable record.
+- For optional `local` extraction: an already installed Ollama model on this host, with cloud features disabled. A GPU is not required by CareDesk; practical model performance depends on your machine.
 
-Open the repository root in VS Code. Every command below runs from that directory. The frontend and API are separate processes launched together by `pnpm dev`.
+Use the repository root for all commands. Existing installations should follow [the upgrade guide](docs/local-first-upgrade.md) instead of copying the example configuration over working secrets.
 
-## 2. Install and create configuration
+## 2. New local installation
 
-```bash
-pnpm install
-cp .env.example .env
+```powershell
+pnpm install --frozen-lockfile
+if (Test-Path -LiteralPath .env) {
+    throw "An .env already exists. Preserve it and follow docs/local-first-upgrade.md."
+}
+Copy-Item .env.example .env
 pnpm secrets:generate
 ```
 
-On Windows PowerShell, use `Copy-Item .env.example .env` in place of `cp` if needed. The secret generator provides the values for `JWT_SECRET` and `TOKEN_ENCRYPTION_KEY`; copy them into `.env`. Keep `.env` local and never commit it.
+Copy the generated `JWT_SECRET` and `TOKEN_ENCRYPTION_KEY` into `.env`, then fill in the Google credentials from the next section. The encryption key must decode from base64 to exactly 32 bytes. Retain it while the database contains encrypted Google refresh tokens.
 
-The encryption key is exactly **32 random bytes encoded as base64**. It encrypts Google refresh tokens using AES-256-GCM. Keep it stable while the database contains encrypted tokens; replacing it requires users to reconnect their Google accounts. `JWT_SECRET` signs CareDesk session and OAuth-flow tokens.
+The new configuration uses:
 
-### Upgrade an existing CareDesk folder on Windows
+```dotenv
+LOCAL_POSTGRES_PASSWORD=caredesk-local-dev
+DATABASE_URL=postgresql://caredesk:caredesk-local-dev@127.0.0.1:5432/caredesk
+DATABASE_SSL_MODE=disable
+REDIS_URL=redis://127.0.0.1:6379
+EXTRACTION_MODE=rules
+LOCAL_ONLY_MODE=false
+OCR_ENABLED=true
+```
 
-For the delivered ZIP/patch, follow the [model-free upgrade guide](docs/model-free-upgrade.md), including its backup and patch-applicability checks.
-
-Preserve your existing `.env`, `JWT_SECRET`, `TOKEN_ENCRYPTION_KEY`, Google credentials, database URL, and downloaded database CA certificate. Merge any missing variables from `.env.example` into that existing `.env`. Remove obsolete Anthropic/Voyage/LLM/embedding settings if present; the application no longer reads them. `EXTRACT_MAX_INPUT_CHARS=40000` replaces the old text-limit name. Copying the template over your working configuration would replace those values with placeholders.
-
-Stop the old dev server before updating files. After applying the update:
+The example database password is for a loopback-bound development service. If changing it for a new installation, change both `LOCAL_POSTGRES_PASSWORD` and the password in `DATABASE_URL`. Docker's initialization password does not reset an already-created database volume.
 
 ```powershell
-Set-Location "C:\Users\Akhil B\Downloads\CareDesk"
-pnpm install
-docker compose up -d redis
+docker compose up -d
 pnpm db:migrate
 pnpm dev
 ```
 
-The original `0001_caredesk_phase1.sql` and `0002_processing_actions.sql` stay unchanged. The new `0003_model_free_processing.sql` removes unused embedding columns and their index, and enables deterministic template wording. Family records, source settings, extracted facts, corrections, short chunks, links and handled/snoozed decisions are retained. Keep the database and Redis data volumes when upgrading. The build cleans obsolete compiled API modules before compiling.
+Open [http://localhost:5173](http://localhost:5173). Vite proxies `/api` to the NestJS service on port 3001. Use `localhost` consistently for browser/API origins so cookies remain on the same hostname.
 
-## 3. Configure Supabase Postgres
+Compose uses `pgvector/pgvector:pg17` because historical migrations enable the extension. Runtime search is keyword-based and stores no embeddings. Ports 5432 and 6379 bind only to `127.0.0.1`; named volumes retain local data. Do not remove those volumes during an upgrade.
 
-1. Create a Supabase project and save its database password.
-2. In the project's **Connect** dialog, copy the **Direct connection** URI. If your machine cannot reach IPv6 hosts, use the **Session pooler** URI instead. Copy its actual host and username; the pooler username differs from the direct-connection username. Avoid the transaction pooler for this setup. [Supabase connection guidance](https://supabase.com/docs/guides/database/connecting-to-postgres)
-3. Put that URI in `DATABASE_URL`. Percent-encode reserved characters in the password, such as `@`, `:`, `/`, and `#`.
-4. Keep `DATABASE_SSL_MODE=verify-full`. If certificate verification requires your project's CA, download its root certificate from **Database settings → SSL Configuration**, save it locally, and set `DATABASE_SSL_CA` to its **absolute** path. The application and migration runner verify both the certificate chain and hostname. [Supabase SSL guidance](https://supabase.com/docs/guides/platform/ssl-enforcement)
-5. Remove `sslmode`, `sslcert`, `sslkey`, `sslrootcert`, and `ssl` parameters from the URL; use the explicit environment variables so URL options cannot silently weaken verification.
+### Keeping an existing Supabase database
 
-Example shape only — obtain the actual values from your project:
+Keep the current `DATABASE_URL`, `DATABASE_SSL_MODE=verify-full` and absolute `DATABASE_SSL_CA` path. Start only Redis with `docker compose up -d redis` if PostgreSQL remains hosted. Settings will identify the database as remote. Switching the URL to a new local database does not copy data; local migration creates a separate empty schema.
 
-```dotenv
-DATABASE_URL=postgresql://postgres:ENCODED_PASSWORD@db.PROJECT_REF.supabase.co:5432/postgres
-DATABASE_SSL_MODE=verify-full
-DATABASE_SSL_CA=/absolute/path/to/supabase-ca.crt
-```
+For Supabase, use a direct connection or session pooler, percent-encode reserved characters in the database password, and use the explicit SSL settings rather than URL `sslmode` options. TLS may be disabled only for a loopback database. If certificate verification needs your project's CA, retain or configure its absolute path; do not replace verified TLS with `no-verify`. See [Supabase connections](https://supabase.com/docs/guides/database/connecting-to-postgres) and [SSL configuration](https://supabase.com/docs/guides/platform/ssl-enforcement).
 
-Leave `DATABASE_SSL_CA` empty if the server's certificate already chains to a trusted root. On Windows an absolute path such as `C:/Users/you/certs/supabase-ca.crt` is suitable. `DATABASE_SSL_MODE=disable` is only for a PostgreSQL instance on localhost. This repository uses Supabase as a PostgreSQL host; it does not use Supabase Auth or expose a database/service-role key to the browser.
-
-Historical migrations enable pgvector, so a fresh installation still needs the extension while replaying those immutable migrations. Migration 0003 removes CareDesk’s vector columns/index. Runtime search uses PostgreSQL `tsvector` with a GIN index, with no embedding requests. The global vector extension is left installed because other applications in the same database may depend on it.
-
-## 4. Set up Google Cloud OAuth
+## 3. Google sign-in and read-only sources
 
 ### Enable the APIs
 
@@ -150,197 +141,182 @@ For an External OAuth app in Testing that requests these scopes, Google refresh 
 
 Folder/query selection limits what CareDesk inventories. Google's granted read-only scopes still cover the connected account; the folder picker is not a narrower Google OAuth permission.
 
-## 5. Configure local parsing
+## 4. Local OCR for English and Hindi
 
-Only this optional parsing limit is needed:
+Install Tesseract using the Windows instructions linked by the [official Tesseract documentation](https://tesseract-ocr.github.io/tessdoc/Installation.html). Install **English (`eng`) and Hindi (`hin`)** language data, then check:
+
+```powershell
+tesseract --version
+tesseract --list-langs
+```
+
+Both `eng` and `hin` must appear. If the executable is not on PATH, set an absolute path in `.env`, for example:
 
 ```dotenv
-EXTRACT_MAX_INPUT_CHARS=40000
+TESSERACT_PATH="C:/Program Files/Tesseract-OCR/tesseract.exe"
+OCR_ENABLED=true
+OCR_TIMEOUT_MS=30000
+OCR_MAX_PAGES=10
 ```
 
-Text PDFs use `pdf-parse`; DOCX uses `mammoth`; email bodies are decoded and HTML is stripped in the backend. The parser looks for explicit labels and supported English/Hindi document terms, dates, amounts, persons, providers and references. Zod validates every record. Ambiguous values remain null and require review. The `confidence` field is a deterministic rule-completeness score, not a measured probability of correctness.
+The API launches a bounded local worker. Tesseract receives image bytes through stdin and returns TSV through stdout using `eng+hin`. Scanned PDF pages are rendered in memory, then passed through the same OCR path. No original file or OCR temporary file is written by this pipeline. Missing languages/tools, low OCR confidence, oversized inputs and partial reads become review reasons. The application never downloads a model or language file to make a failed OCR attempt succeed.
 
-Dates must follow supported current-document labels. A previous-policy, illustrative or negated expiry is not automatically treated as the current expiry. The optional `coverage_start_date` is parsed only from an explicit coverage/policy start, risk commencement or valid-from label, with its own evidence. It is separate from `issue_date`; the parser never calculates it from issue date or policy duration. Unparsed coverage ranges and terms require review.
+See the [official command-line reference](https://tesseract-ocr.github.io/tessdoc/Command-Line-Usage) for `-l eng+hin`, and [official trained-data guidance](https://tesseract-ocr.github.io/tessdoc/Data-Files.html) if a language is missing.
 
-Images are not downloaded for machine interpretation: a metadata-only review record links back to Drive. PDFs must be downloaded transiently to inspect their text; scanned/partially scanned/locked PDFs are flagged for manual review. No OCR or vision fallback is installed. Full original files and full email bodies are never saved in CareDesk.
+## 5. Choose an extraction mode
 
-Both sync and search run without provider keys. No mock output is used in runtime. Redis and PostgreSQL are still required for processing. Removing AI does not make hosted Supabase local: extracted records still go to the configured database. To keep backend processing and storage on your own machine, run both the API and PostgreSQL there; Google remains the connected source.
+The server setting `EXTRACTION_MODE` selects the implementation of the shared `Extractor` interface:
 
-## 6. Start Redis, migrate, and run
+| Mode | Behavior | External AI |
+| --- | --- | --- |
+| `rules` (default) | Text readers/OCR, explicit labels, Indian date/amount parsers, deterministic assignment | No extraction request |
+| `local` | Local text preparation, then a configured loopback Ollama model; strict schema and evidence validation | No external request or cloud fallback |
+| `hybrid` | Rules first; low-confidence, complete text may be redacted and sent through the consent gateway | Requires all account/document/server gates below |
 
-```bash
-docker compose up -d redis
-pnpm db:migrate
-pnpm dev
+All strategies return the same structured fields, confidence and short supporting evidence. Dates remain explicit; issue, coverage-start, expiry and payment-due dates have separate meanings. Original-script names are matched using aliases, normalization, Hindi transliteration and fuzzy scoring. Confidence values are heuristics/model scores, not calibrated probabilities of correctness.
+
+### Optional Ollama setup
+
+Follow the [official Ollama Windows setup](https://docs.ollama.com/windows). Install a model separately, such as the default configured `qwen2.5:3b`; an explicit `ollama pull qwen2.5:3b` is a software/model download, not a CareDesk document-processing step. CareDesk never runs `pull` automatically.
+
+Quit any existing tray/server instance, then start the local server with cloud access disabled:
+
+```powershell
+$env:OLLAMA_NO_CLOUD = "1"
+ollama serve
 ```
 
-Open [http://localhost:5173](http://localhost:5173).
+In another terminal, verify:
 
-| Address | Purpose |
-| --- | --- |
-| `http://localhost:5173` | Web app |
-| `http://localhost:3001/health` | API health endpoint |
-| `http://localhost:3001/api` | REST API base |
-| `127.0.0.1:6379` | Redis TCP endpoint |
-
-The Vite dev server proxies `/api` to the backend. Keep both services on `localhost` rather than mixing `localhost` with `127.0.0.1`, because browser cookies are scoped to a hostname. API mutations require the session's CSRF token; the RTK Query client attaches it automatically.
-
-The migration command is repeatable. It checks previously applied file checksums, takes a transaction-scoped advisory lock, and applies new SQL and migration records atomically. Never edit an already-applied migration in a database you intend to retain; add a new migration.
-
-With `WORKER_ENABLED=true`, the API process also runs the BullMQ ingestion worker and daily action worker. Ingestion jobs make up to **four total attempts**, with exponential backoff starting at one second; failed terminal attempts set the item to `failed` with a safe reason. Re-running `/sync` retries failed current items without reprocessing successful unchanged revisions. Daily action rebuilding runs at **06:00 Asia/Kolkata** while the API and Redis are running; its retries use a two-second base delay. Setting `WORKER_ENABLED=false` stops those workers and the scheduler, so queued work needs another enabled API worker process.
-
-## 7. Walk through the application
-
-### Sign in and create the family
-
-Click **Continue with Google** and use an account in your test-user list. Grant both read-only data permissions. Add your family members with their actual names, relation, optional date of birth, and aliases such as `Ramesh K.`, `K Ramesh`, and `रमेश`.
-
-Dates appear as `DD/MM/YYYY`; JSON and PostgreSQL use ISO date strings internally. Aliases remain Unicode strings. Phase 2 matches extracted names to family members using normalization, Hindi transliteration, aliases, and fuzzy scores. Uncertain or ambiguous assignments stay unassigned and require review.
-
-### Choose the Drive folder
-
-Choose one folder the connected Google account can access. Preview and processing use supported files directly inside that folder:
-
-- PDF: `application/pdf`
-- JPG/JPEG: `image/jpeg`
-- PNG: `image/png`
-- DOCX: `application/vnd.openxmlformats-officedocument.wordprocessingml.document`
-
-Nested folders are not scanned recursively. Google Docs, Sheets, and other native Workspace formats are outside this phase's file list. Original files stay in Drive; the preview stores their IDs, redacted titles, MIME types, modification dates, and links.
-
-### Confirm the Gmail query
-
-The default query groups the keywords before applying the time window:
-
-```text
-{renewal premium policy invoice "due date" report} newer_than:2y
+```powershell
+(Invoke-RestMethod "http://127.0.0.1:11434/api/status").cloud.disabled
 ```
 
-You can edit the query and optionally select a label. The label and query both apply. For example, a query can also contain `label:"Family paperwork"`; use Gmail's search syntax. Gmail's API search has some differences from the Gmail interface, including alias expansion. [Gmail search and filtering](https://developers.google.com/workspace/gmail/api/guides/filtering)
+The result must be **True**. CareDesk fails closed if that status cannot be verified. Use a compatible Ollama version; do not bypass the readiness check. See [Ollama's local-only guidance](https://docs.ollama.com/faq#how-do-i-disable-ollama-cloud).
 
-Previewing a query is read-only. Saving the source and refreshing its preview inventories matching message metadata in CareDesk. The application does not store complete email bodies or attachments.
+Then configure and restart CareDesk:
 
-### Review source previews
+```dotenv
+EXTRACTION_MODE=local
+LOCAL_MODEL_URL=http://127.0.0.1:11434
+LOCAL_MODEL_NAME=qwen2.5:3b
+LOCAL_MODEL_TIMEOUT_MS=60000
+```
 
-Drive and Gmail return pages. The preview inventories one provider page at a time; use the additional-page controls when more results exist. A count reflects metadata currently inventoried, not necessarily every match in the provider. Gmail's result-size value is an estimate.
+Only HTTP origins on `127.0.0.1`, `localhost` (normalized to loopback), or `::1` are accepted. Paths, credentials, redirects, environment proxies and remote/cloud models are rejected. The adapter checks cloud-disabled status and model metadata before sending document text. A missing or invalid local model leaves a flagged local-rules fallback; it never silently calls an external provider.
 
-“Last loaded”/`last_synced_at` records the latest successfully persisted preview page, not completion of an exhaustive scan. Continuation tokens expire after an hour and become invalid after a different refresh or source edit; refresh from the first page to recover.
+### Hybrid consent and the global kill switch
 
-New items start as `pending`. Phase 2 transitions them through `processing` to `done`, `needs_review`, or `failed`. Refreshing a source deduplicates by `(user_id, source_type, external_id)`. Item responses include safe failure/review reasons, and the source link opens the original in Google.
+The default `LOCAL_ONLY_MODE=false` means the server permits users to manage their own choice; it does **not** enable external AI. Every new and existing account added by migration starts with `localOnly=true` and `allowExternalAi=false`.
 
-Phase 2 previews preserve previously loaded extraction and correction records. A preview page does not establish that an unseen item was deleted. A completed `POST /api/sync` lists every page of the selected sources, then marks no-longer-matching items out of scope. Changing the selected folder or query also excludes the previous selection from active results while preserving its stored records until account deletion. Partial or failed inventory never establishes missing coverage.
+An external extraction requires all of the following:
 
-Title redaction recognizes supported Aadhaar/PAN patterns and context-labelled policy numbers. It is a conservative format check: arbitrary opaque filenames and unrecognizable identifiers cannot be guaranteed to be detected. Processing also redacts extracted strings and supporting quotes before storage; references are stored as last-four suffixes.
+1. `EXTRACTION_MODE=hybrid`, with a rules result below `HYBRID_CONFIDENCE_THRESHOLD` (default 0.7) and complete readable input.
+2. The server-wide `LOCAL_ONLY_MODE` is false.
+3. An external provider key/model is configured through `EXTERNAL_AI_API_KEY` and `EXTERNAL_AI_MODEL`.
+4. The user has turned **Local-only off** and deliberately turned **Allow external AI on**.
+5. That user has approved this document's current source/correction revision for **extraction**.
 
-### Sync and review
+An approval expires after **30 minutes** and permits one attempt for its stated purpose. Draft wording has a different purpose and cannot use an extraction approval. Changes to the source/corrections make earlier approvals stale; opting out revokes them. Consent is rechecked at dispatch, and failed external calls are never retried automatically.
 
-Click **Sync and process** on Sources. The page refreshes item statuses while jobs are pending. Use **Review** on a document to open its Google source, inspect parsed fields, select the person, and correct dates/amounts. The form accepts dates as DD/MM/YYYY, retains masked last-four references, and requires deliberate confirmation for a complete human review.
+Set `LOCAL_ONLY_MODE=true` to lock out external AI for everyone, regardless of account settings. Local OCR and the verified loopback model can still run. Account consent cannot override this server lock.
 
-Unreviewed scans, failed items and incomplete source inventories suspend new missing-coverage conclusions. They do not mean that a family member has no insurance. Once all relevant items are processed or reviewed, the same deterministic engine produces gaps. Existing expiry/payment alerts can still be shown from verified records.
+The only external provider adapter is the optional Anthropic gateway. It accepts an in-memory redactor product, not raw strings or client-supplied consent flags. The redactor replaces supported names, phones, emails, addresses and identifiers with randomized typed placeholders, then restores them locally. Mappings are never sent or persisted. Redaction reduces identifying detail but does not make medical/financial text anonymous; uncertain redaction stays local.
 
-## 8. Pipeline and API
+## 6. Review, triage, drafts and actions
 
-The pipeline inventories selected sources, queues only account/item/revision IDs, fetches and reads text in bounded memory, extracts explicit fields, assigns family members, stores short redacted chunks, and rebuilds links and actions. Redis uses append-only persistence in a named Docker volume. Requested revisions are also recorded in PostgreSQL; a startup/every-30-seconds recovery pass resumes unfinished dispatch. Terminal failures require a new sync. Stale jobs cannot overwrite newer source or correction revisions.
+Select a Drive folder and Gmail query in onboarding, then use **Sync and process**. Files directly inside the selected folder are processed; nested folders and Google-native Docs/Sheets are outside the current scope. Gmail processing uses message text and attachment metadata, not attachment contents. The default Gmail query is `{renewal premium policy invoice "due date" report} newer_than:2y`.
 
-Stored email source text is a redacted excerpt of at most **1,500 characters**, plus sender, subject/title, date, extracted facts and short evidence quotes. Original files and full email bodies are not persisted. Pattern masking covers supported Aadhaar, PAN and contextual policy identifiers; names and other personal facts remain in structured records. No document, excerpt, query or alert data is sent to an AI provider.
+Triage uses keywords and an exact sender-domain allow-list only. The allow-list starts empty: unlisted/invalid Gmail senders require review. A sender match is a classification signal, not proof of email authenticity, coverage or payment. Add domains in Settings; subdomains require their own entries.
 
-### Endpoints
+Open **Review** to check the original Google source, correct fields or complete missing information. Dates use DD/MM/YYYY and amounts accept Indian formatting. Human confirmation is deliberate. Unsupported text, unreadable scans, uncertain assignments and incomplete inventory defer unsupported coverage conclusions.
 
-All paths below are under `/api`, require the signed-in cookie, and enforce account ownership. Mutations also require the CSRF token, attached by the web client.
+The review page can also prepare a **renewal email**, **checklist** or **parent message** in English/Hindi from local templates. Missing fields stay visibly unknown. Drafts are returned for review/copying; CareDesk does not save or send them as messages. Optional external wording polish is separately approved and redacted. Accepted polish is restricted to a finite set of authored wording variants, preserving all factual assertions and slots; it is not unrestricted rewriting.
 
-| Route | Behavior |
+Links and action rules remain deterministic: expiry warnings, overdue documents, payment notices without matching receipts, health-insurance gaps for known ages 40+, RC-linked motor/PUC gaps, and date/amount mismatches. English/Hindi alert text uses fixed templates. The action feed remains a REST feature; this update does not add a dashboard or outbound notifications.
+
+## 7. API and storage
+
+Routes below are under `/api`, authenticated by the signed-in httpOnly cookie. Mutations require the CSRF token, attached by the web client. Ownership is enforced on every record.
+
+| Route | Purpose |
 | --- | --- |
-| `POST /sync` | Full selected-source inventory; enqueue new, modified or failed revisions. Returns `discovered`, `enqueued`, `unchanged`, `jobs`, and `errors`. |
-| `GET /items` | Source metadata, statuses and review/failure reasons; supports source type and paging. |
-| `GET /actions` | Filters by member, kind, severity, status and language; returns a prioritized feed with evidence IDs and suggested next steps. |
-| `PATCH /actions/:id` | Mark handled or snooze (default seven days, maximum thirty days). |
-| `GET /family/:id/overview` | Documents grouped by type and coverage status; unresolved inventory/review is shown as unverified. |
-| `GET /documents/:id` | Item metadata, structured record, assignment, source link, evidence, conflicts and correction version; ID is the item ID. |
-| `PATCH /documents/:id/fields` | Correct fields or complete a manual record with `reviewed:true`; validates, reindexes keywords, relinks and rebuilds actions. |
-| `GET /search/ask?q=...` | Keyword search returning literal matching excerpts and source links; `retrievalMode=lexical`, `answerMode=excerpts`. |
-| `PATCH /users/me` | Set the existing `en`/`hi` language preference. |
-| `DELETE /users/me` | Delete the account’s stored records and queued work; original Google files/messages remain. |
+| `POST /sync` | Inventory selected sources and enqueue new/modified/failed records |
+| `GET /items` | Source preview, status and review/failure reasons |
+| `GET /documents/:id` | Structured record, current source/correction versions, evidence and Google link |
+| `PATCH /documents/:id/fields` | Correct fields or confirm `reviewed:true`; the UI supplies `If-Match` |
+| `POST /documents/:id/reprocess` | Explicit retry with current `contentVersion` and `correctionVersion` |
+| `GET /documents/:id/drafts?kind=...&language=...` | Local template; kinds `renewal_email`, `checklist`, `parent_message` |
+| `POST /documents/:id/drafts/polish` | Optional, separately approved wording request for the current revision |
+| `GET/PATCH /privacy/settings` | Current configuration/disclosures and account consent/allow-list settings |
+| `GET /privacy/documents/:id` | Current revision and recent document approvals |
+| `POST /privacy/approvals` | One-time revision-bound permission for `extraction` or `draft_polish` |
+| `DELETE /privacy/approvals/:id` | Revoke an approval |
+| `GET /privacy/audit` | Recent provider, time, purpose, redacted-text hash/size and dispatch outcome |
+| `GET /actions` | Prioritized feed; member/kind/severity/status/language filters |
+| `PATCH /actions/:id` | Handle or snooze an action |
+| `GET /family/:id/overview` | Grouped records and coverage status |
+| `GET /search/ask?q=...` | Literal keyword excerpts and source links; no semantic embeddings or generated answers |
+| `DELETE /users/me` | Remove account records, consent and audit data; original Google items remain |
 
-Actions use stable dedupe keys. Handled/snoozed decisions survive repeated syncs, expired snoozes reopen, and resolved alerts are excluded. New wording uses fixed English/Hindi templates with `translationStatus=template`. Legacy wording is hidden behind a neutral template until the next rebuild. The rule engine handles 45-day/7-day expiry urgency, overdue policies, payment notices without matching receipts, age-40+ health gaps, RC registration insurance/PUC gaps, and linked date/amount conflicts.
+CareDesk stores extracted fields, short evidence/search chunks, Google references, family information and processing metadata. Email storage is limited to sender, subject, date and a redacted excerpt of at most 1,500 characters. It does not persist original files, full email bodies, embeddings, redaction mappings or draft bodies. The audit stores only metadata, including the SHA-256 and UTF-8 byte count of redacted text—not the text itself.
 
-### Human corrections
+The UI's **Local-only** switch governs external AI. Google OAuth/source requests still leave the host. A remotely configured PostgreSQL host receives stored records; remote Redis receives account/item/revision job IDs. Settings reports those actual locations instead of assuming that a database is local.
 
-`GET /documents/:id` returns an ETag such as `"0"`. The web review form always sends it in `If-Match`; direct API callers should also send this header to reject a stale read with 409. The header remains optional for API compatibility. Independently, the write path validates ownership, source scope/current revision and concurrent correction changes. A rejected stale save requires refreshing the document.
+The queue runs inside the API process when `WORKER_ENABLED=true`. Jobs contain identifiers only and retry transient ingestion failures with bounded backoff. Durable PostgreSQL requests allow recovery after interrupted queue dispatch. The daily action rebuild runs at **06:00 Asia/Kolkata**; it does not automatically poll Google. Keep the API and Redis running for scheduled processing.
 
-A patch contains only changed fields and, when deliberately confirmed, `reviewed:true`. The server records user-supplied date evidence, including optional `coverage_start_date`, and sets confidence for that human confirmation. Parser/read warnings can then clear, while missing required expiry dates, invalid date ordering and unresolved person assignment remain review conditions. Unprocessed stable failed/review items can receive an initial record; active jobs and stale/out-of-scope items cannot be overwritten.
+## 8. Configuration reference
 
-Corrections remain available across source updates, but a changed source with earlier corrections receives `source_changed_after_manual_review`. It must be checked again before it supports verified results. Corrected search excerpts contain canonical corrected facts and an explicit correction label, avoiding old contradictory source prose.
+`.env.example` is the complete template. Never put database credentials, Google secrets, JWT secrets, encryption keys or an external AI key in a `VITE_` variable.
 
-### Keyword search
-
-Search uses PostgreSQL full-text matching and literal supporting excerpts. It does not infer answers or interpret medical reports. No match returns **“I couldn't find that”**. The endpoint name `/search/ask` remains for compatibility, but broad conversational/semantic Q&A is not supported. Results carry their source/extraction/correction origin. Prefer explicit words such as `Star Health expiry` and use document metadata to narrow further.
-
-## Configuration reference
-
-| Variable | Meaning |
+| Settings | Meaning |
 | --- | --- |
-| `NODE_ENV` | development, test or production |
-| `PORT` | API port, default 3001 |
-| `WEB_ORIGIN`, `API_ORIGIN` | Browser/backend origins; localhost defaults |
-| `DATABASE_URL` | Server-only PostgreSQL URI |
-| `DATABASE_SSL_MODE` | verify-full; disable only for a loopback database |
-| `DATABASE_SSL_CA` | Optional absolute path to the database root CA |
-| `REDIS_URL` | Server-only Redis URI |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google web OAuth application credentials |
-| `GOOGLE_REDIRECT_URI` | Exact registered callback URL |
-| `JWT_SECRET` | Random signing secret, minimum 32 characters |
-| `TOKEN_ENCRYPTION_KEY` | Base64-encoded 32-byte AES key; retain it during upgrades |
-| `COOKIE_SECURE` | false only for local HTTP; true for HTTPS |
-| `SESSION_TTL_SECONDS` | CareDesk session lifetime |
-| `GOOGLE_DOWNLOAD_MAX_BYTES` | In-memory document download bound, default 20 MiB |
-| `EXTRACT_MAX_INPUT_CHARS` | Text parser limit, default 40000; truncation requires review |
-| `WORKER_ENABLED` | Start ingestion/daily workers, default true |
-| `WORKER_CONCURRENCY` | Parallel ingestion jobs, default 2 |
-| `SYNC_MAX_ITEMS_PER_SOURCE` | Complete-inventory limit, default 1000 |
-| `PERSON_MATCH_THRESHOLD` | Minimum family-match score, default 0.82 |
-| `PERSON_MATCH_MARGIN` | Required lead over another match, default 0.06 |
-| `VITE_API_BASE_URL` | /api locally |
+| `DATABASE_URL`, `DATABASE_SSL_MODE`, `DATABASE_SSL_CA` | Storage connection; verified TLS for remote Postgres |
+| `LOCAL_POSTGRES_PASSWORD` | Docker initialization password for the new local database |
+| `REDIS_URL` | Queue service connection |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | Read-only Google OAuth setup |
+| `JWT_SECRET`, `TOKEN_ENCRYPTION_KEY` | Stable account/session encryption configuration |
+| `EXTRACTION_MODE` | `rules`, `local` or `hybrid`; default `rules` |
+| `LOCAL_ONLY_MODE` | Server-wide external-AI block; account defaults remain private even when false |
+| `HYBRID_CONFIDENCE_THRESHOLD` | External fallback is considered only below this rules confidence |
+| `OCR_ENABLED`, `TESSERACT_PATH`, `OCR_TIMEOUT_MS`, `OCR_MAX_PAGES` | Installed local OCR, default 30 seconds and 10 pages |
+| `LOCAL_MODEL_URL`, `LOCAL_MODEL_NAME`, `LOCAL_MODEL_TIMEOUT_MS` | Loopback model, default 60-second deadline |
+| `EXTERNAL_AI_API_KEY`, `EXTERNAL_AI_MODEL`, `EXTERNAL_AI_TIMEOUT_MS` | Optional external adapter; empty by default, consent still required |
+| `GOOGLE_DOWNLOAD_MAX_BYTES` | Bounded transient downloads, default 20 MiB |
+| `EXTRACT_MAX_INPUT_CHARS` | Parser text limit, default 40,000; truncation requires review |
+| `WORKER_ENABLED`, `WORKER_CONCURRENCY` | Background workers, default enabled with concurrency 2 |
+| `SYNC_MAX_ITEMS_PER_SOURCE` | Complete inventory bound, default 1,000 |
+| `PERSON_MATCH_THRESHOLD`, `PERSON_MATCH_MARGIN` | Family matching thresholds, default 0.82 and 0.06 |
+| `WEB_ORIGIN`, `API_ORIGIN`, `PORT`, `VITE_API_BASE_URL` | Local web/API addresses and proxy configuration |
+| `NODE_ENV`, `COOKIE_SECURE`, `SESSION_TTL_SECONDS` | Environment/session policy; production requires HTTPS and secure cookies |
 
-No database, Redis, Google secret, JWT secret or encryption key belongs in a `VITE_` variable. No AI credentials are required or consumed.
+## 9. Verification and evaluation
 
-## Commands and verification
-
-```bash
+```powershell
 pnpm typecheck
 pnpm test
 pnpm build
-pnpm demo:phase2
-pnpm eval:extraction
+pnpm eval:caredesk --report=caredesk-evaluation.json
 ```
 
-`pnpm demo:phase2` uses the real parser, actual PostgreSQL via PGlite, real NestJS HTTP/auth/CSRF/DTO validation and synthetic Google/queue adapters. It does not substitute expected extraction outputs. It checks automatic text parsing, manual scan completion, source linking, mismatches, gaps after review, prioritized actions, corrections, keyword evidence and tenant isolation. Unexpected outbound fetch requests fail the test. No live Google/Supabase/Redis credentials are needed for this synthetic run.
+`eval:caredesk` runs the actual reader/extractor/assignment/link/action rules over the eight synthetic fixtures. It prints a three-mode comparison of exact field accuracy, expected issues caught, false alarms and time per document. Use `--mode=rules`, `--mode=local` or `--mode=hybrid` for one row.
 
-`pnpm eval:extraction` parses the synthetic fixture inputs locally and prints expected versus actual factual fields, review cases and accuracy. It never calls a paid service. `--report=PATH` saves JSON; the legacy `--mock` flag is accepted only as an alias for this same real local parser, not a different result generator. Model-generated response fixtures were removed. The measured exact-field result is **78/80 (97.5%)**: one Hindi spelling difference and one deliberately withheld previous-policy expiry remain visible as comparison failures, so the evaluator exits 1. The correct family assignment and later human review are tested separately. See `fixtures/README.md` and `docs/phase2-verification.md` for the full results and limits.
+The evaluator always blocks external AI, even if keys exist in `.env`: hybrid measures its default consent-blocked rules path. A missing or cloud-enabled local model is reported as **not measured**, rather than presenting fallback rules as model accuracy. Review-deferred issues count as not yet caught, not as false alarms. The JSON report includes actual mode usage, fallbacks, review reasons and failures. `--strict` makes unavailable modes, comparison differences, missed issues or false alarms a nonzero result. Ordinary runs still exit nonzero for pipeline errors.
 
-These eight synthetic examples are a regression benchmark, not an accuracy claim for arbitrary Indian paperwork. The rules recognize supported explicit labels and wording; unusual formats, ambiguous values and scans require human review. Live Google OAuth, your Supabase connection and Redis networking must be checked on your own configured installation.
+`pnpm eval:extraction` retains the narrower text-parser benchmark. `pnpm demo:phase2` exercises the compiled API and database with synthetic source/queue adapters and explicit reviews. These are separate measurements. See [the current verification section](docs/privacy-refactor.md#verification-results) for recorded results and environment limitations. The small fixture set does not establish accuracy or latency on arbitrary Indian paperwork.
 
-## Troubleshooting
+## Troubleshooting and boundaries
 
-| Symptom | Action |
+| Symptom | Next step |
 | --- | --- |
-| Self-signed certificate chain | Set DATABASE_SSL_CA to your Supabase root CA; keep verify-full and remove URL SSL parameters. |
-| Google redirect mismatch | Use exactly http://localhost:3001/api/auth/google/callback locally. |
-| Reconnect requested | Sign in again; Testing-mode refresh tokens can expire. |
-| Sync says Redis unavailable | Start Docker and run docker compose up -d redis. |
-| Items remain pending | Confirm WORKER_ENABLED=true and inspect the API log for a safe failure reason. |
-| Image or scan needs review | Open its source and fill/confirm the review form; no OCR/model fallback runs. |
-| Gaps are unverified | Complete source inventory and review/fix pending, failed or uncertain documents. |
-| Search finds nothing | Try explicit keywords; only eligible current verified records participate. |
-| Review save returns 409 | Refresh the record; another edit or source revision superseded it. |
-| Old provider-related startup behavior | Stop all old dev processes, install dependencies, and rebuild/start the updated folder. |
+| OCR cannot run | Check `tesseract --list-langs` for both `eng` and `hin`, the executable path and local limits; manual review still works. |
+| Local model unavailable | Start the installed model server with cloud disabled; check `/api/status`, endpoint origin and model name. No external fallback is used. |
+| Hybrid remains local | Check configured mode, confidence/readability, global lock, account consent and a fresh purpose-specific document approval. |
+| Gmail records need review | The sender allow-list starts empty; review the original or add the exact domain and explicitly retry. |
+| Approval or save returns 409 | Reload the record; its source/correction revision or processing state changed. |
+| Gaps remain unverified | Complete inventory and resolve uncertain/failed records before concluding that coverage is missing. |
+| Supabase certificate error | Keep verified TLS and use the correct absolute CA path; remove conflicting URL SSL options. |
+| Fields are not found by search | Use explicit keywords; only eligible current records participate, without semantic Q&A. |
+| Data appears empty after changing DB URL | You selected a different database; this update does not migrate records between hosts. |
 
-## Scope and assumptions
-
-- This is Phase 2 with hosted AI removed; it does not add outbound messages, automatic Google polling, or a new action dashboard.
-- Drive processes direct children of the selected folder. Gmail uses message text; attachments remain metadata.
-- A file/message produces one structured record. Dates are explicit, never calculated from policy duration; uncertain fields stay null.
-- Names are matched using aliases and deterministic normalization/transliteration. Unknown date of birth does not imply age 40+.
-- Coverage gaps are deferred while unresolved documents may contain coverage. This conservatively trades faster gap alerts for fewer false missing-document claims.
-- Renewal receipt matching retains the existing conservative cycle and future-payment checks. A receipt cannot invent a new policy expiry date.
-- Scans/images require human entry. No trained models, embeddings, semantic Q&A or generated summaries are installed.
-- The configured Google APIs, database and Redis remain dependencies. Local parsing means inside the API/worker host; hosting the API or database remotely still places data on those hosts.
+This release does not send renewal emails or parent messages, interpret medical findings, add automatic Google polling, or create a new action dashboard. Extraction remains one record per file/message. Unknown dates and ages are not guessed. Human review remains essential for unsupported layouts, uncertain OCR, ambiguous names and factual disagreements.

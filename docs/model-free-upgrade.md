@@ -1,5 +1,7 @@
 # Upgrade an existing CareDesk Phase 2 installation
 
+> Historical release document. The current local-first privacy update adds optional OCR/local models and explicitly consented hybrid processing. Use [the current privacy report](privacy-refactor.md) and [local-first upgrade guide](local-first-upgrade.md).
+
 This update removes Anthropic, Voyage, embeddings, vision, and generated answers. It adds local text extraction, fixed English/Hindi alert wording, keyword search, and a manual document review form. No replacement model or OCR engine is installed.
 
 The delivery archive contains:

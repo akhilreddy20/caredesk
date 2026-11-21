@@ -1,0 +1,129 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { extractionOutputSchema, type ExtractionOutput, type SourceType } from '@caredesk/shared';
+import { DatabaseService } from '../common/database.service';
+import type { ProcessingJob } from '../common/queue.service';
+import { redactSensitiveText } from '../common/privacy';
+import { DriveService } from '../drive/drive.service';
+import { GmailService } from '../gmail/gmail.service';
+import { ExtractionService } from '../extraction/extraction.service';
+import { LinkingService } from '../linking/linking.service';
+import { ActionsService } from '../actions/actions.service';
+import { readDriveContent } from './content-reader';
+import { mergeManualOverrides, RecordStoreService } from './record-store.service';
+
+interface WorkItem {
+  id: string; source_type: SourceType; external_id: string; mime_type: string; title: string;
+  content_version: string; processed_version: string | null; correction_version: number;
+  manual_overrides: Partial<ExtractionOutput> | null; review_reasons: string[];
+}
+export interface ProcessingResult { itemId: string; outcome: 'processed' | 'already_processed' | 'skipped' }
+
+@Injectable()
+export class ProcessingService {
+  constructor(
+    @Inject(DatabaseService) private readonly db: DatabaseService,
+    @Inject(DriveService) private readonly drive: DriveService,
+    @Inject(GmailService) private readonly gmail: GmailService,
+    @Inject(ExtractionService) private readonly extraction: ExtractionService,
+    @Inject(RecordStoreService) private readonly records: RecordStoreService,
+    @Inject(LinkingService) private readonly linking: LinkingService,
+    @Inject(ActionsService) private readonly actions: ActionsService,
+  ) {}
+
+  async processItem(job: ProcessingJob, terminalAttempt = false): Promise<ProcessingResult> {
+    const selected = await this.db.query<WorkItem>(
+      `SELECT i.id,i.source_type,i.external_id,i.mime_type,i.title,i.content_version,i.processed_version,
+        i.correction_version,i.review_reasons,e.manual_overrides
+       FROM items i LEFT JOIN extractions e ON e.item_id=i.id AND e.user_id=i.user_id
+       WHERE i.id=$1 AND i.user_id=$2 AND i.content_version=$3 AND i.in_scope`, [job.itemId, job.userId, job.version]);
+    const item = selected.rows[0];
+    if (!item) return { itemId: job.itemId, outcome: 'skipped' };
+    let stage = 'fetch';
+    try {
+      if (item.processed_version === item.content_version) {
+        await this.db.query("UPDATE items SET status=CASE WHEN cardinality(review_reasons)>0 THEN 'needs_review' ELSE 'done' END,failure_reason=NULL WHERE id=$1 AND user_id=$2 AND content_version=$3 AND correction_version=$4",
+          [item.id, job.userId, job.version, item.correction_version]);
+        stage = 'link';
+        await this.linking.rebuild(job.userId);
+        await this.actions.rebuild(job.userId);
+        return { itemId: item.id, outcome: 'already_processed' };
+      }
+      const claimed = await this.db.query("UPDATE items SET status='processing',failure_reason=NULL WHERE id=$1 AND user_id=$2 AND content_version=$3 AND correction_version=$4 AND in_scope RETURNING id",
+        [item.id, job.userId, job.version, item.correction_version]);
+      if (!claimed.rowCount) return { itemId: item.id, outcome: 'skipped' };
+      let sourceText = '';
+      let email: { excerpt: string; sender: string; date: string | null } | undefined;
+      let readWarnings: string[] = [];
+      let extracted: Awaited<ReturnType<ExtractionService['extract']>>;
+      if (item.source_type === 'gmail') {
+        const message = await this.gmail.fetchMessageText(job.userId, item.external_id);
+        sourceText = message.text;
+        email = { excerpt: redactSensitiveText(message.text).slice(0, 1500), sender: message.sender, date: message.date };
+        stage = 'extract';
+        extracted = await this.extraction.extract({ kind: 'text', sourceType: 'gmail', title: item.title,
+          mimeType: 'message/rfc822', text: `Subject: ${message.subject || item.title}\nFrom: ${message.sender}\nDate: ${message.date ?? 'not stated'}\n\n${message.text}` });
+        // Full text remains local to this stack frame. RecordStore accepts only the
+        // excerpt for Gmail, even if a future caller accidentally passes sourceText.
+      } else {
+        const bytes = await this.drive.downloadFile(job.userId, item.external_id);
+        stage = 'read';
+        const read = await readDriveContent(bytes, item.mime_type, item.title);
+        sourceText = read.sourceText;
+        readWarnings = read.reviewReasons;
+        stage = 'extract';
+        extracted = await this.extraction.extract(read.input);
+      }
+      const overrides = item.manual_overrides ?? {};
+      const fields = mergeManualOverrides(extractionOutputSchema.parse(extracted.data), overrides);
+      stage = 'store';
+      const saved = await this.records.persist({
+        userId: job.userId, itemId: item.id, contentVersion: job.version, correctionVersion: item.correction_version,
+        fields, reviewReasons: [...extracted.reviewReasons.filter((reason) => !['low_confidence', 'missing_expiry_date', 'date_order_conflict'].includes(reason)), ...readWarnings], sourceType: item.source_type,
+        sourceText: item.source_type === 'drive' ? sourceText : undefined, manualOverrides: overrides, ...(email ? { email } : {}),
+      });
+      if (!saved) {
+        // An edited source is handled by its new job. A same-source user correction
+        // already contains newer facts; neither case may be overwritten by this job.
+        const current = await this.db.query<{ processed: boolean }>('SELECT processed_version=content_version AS processed FROM items WHERE id=$1 AND user_id=$2 AND content_version=$3',
+          [item.id, job.userId, job.version]);
+        if (!current.rows.length || current.rows[0]?.processed) return { itemId: item.id, outcome: 'skipped' };
+        throw new Error('The record changed while it was being processed.');
+      }
+      stage = 'link';
+      await this.linking.rebuild(job.userId);
+      await this.actions.rebuild(job.userId);
+      return { itemId: item.id, outcome: 'processed' };
+    } catch (error) {
+      const invalidJson = error && typeof error === 'object' && 'code' in error && error.code === 'invalid_llm_output';
+      const reasons: Record<string, string> = {
+        fetch: 'The source could not be fetched. Check the Google connection and file access, then retry sync.',
+        read: 'Document text could not be read. Check the file format or export the document as an unlocked PDF.',
+        extract: invalidJson ? 'Extraction did not pass JSON, schema, or evidence checks after two attempts. Review the source and retry.'
+          : 'Extraction failed. Check the language model key, model access, and source readability, then retry sync.',
+        store: 'The record or its embeddings could not be saved. Check the embedding service and database, then retry sync.',
+        link: 'The extracted record was saved, but follow-up linking or action generation failed. Retry sync.',
+      };
+      const reason = reasons[stage] ?? 'Document processing failed. Retry sync.';
+      await this.db.query(`UPDATE items SET status=$4,failure_reason=$5 WHERE id=$1 AND user_id=$2
+        AND content_version=$3 AND correction_version=$6 AND in_scope
+        AND ($7::boolean OR processed_version IS DISTINCT FROM content_version)`,
+        [item.id, job.userId, job.version, terminalAttempt ? 'failed' : 'pending', reason, item.correction_version, stage === 'link']);
+      if (terminalAttempt) {
+        await this.linking.rebuild(job.userId).catch(() => undefined);
+        await this.actions.rebuild(job.userId).catch(() => undefined);
+      }
+      throw new Error(reason);
+    }
+  }
+
+  /** BullMQ can exhaust stalled-job recovery without re-entering the processor. */
+  async reconcileTerminalFailure(job: ProcessingJob): Promise<void> {
+    await this.db.query(
+      `UPDATE items SET status='failed',failure_reason='The worker stopped before processing completed. Retry sync.'
+       WHERE id=$1 AND user_id=$2 AND content_version=$3 AND in_scope
+         AND status IN('pending','processing') AND processed_version IS DISTINCT FROM content_version`,
+      [job.itemId, job.userId, job.version]);
+    await this.linking.rebuild(job.userId);
+    await this.actions.rebuild(job.userId);
+  }
+}

@@ -17,6 +17,6 @@ export class HealthController {
     const redisReady = redis.status === 'fulfilled' && redis.value;
     const ready = dbReady && redisReady;
     response.status(ready ? 200 : 503);
-    return { status: ready ? 'ok' : 'degraded', phase: 1, database: dbReady ? 'ok' : 'unavailable', redis: redisReady ? 'ok' : 'unavailable' };
+    return { status: ready ? 'ok' : 'degraded', phase: 2, database: dbReady ? 'ok' : 'unavailable', redis: redisReady ? 'ok' : 'unavailable' };
   }
 }

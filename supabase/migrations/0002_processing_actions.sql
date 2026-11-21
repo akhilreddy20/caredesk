@@ -8,6 +8,7 @@ ALTER TABLE public.sources ADD COLUMN last_inventory_at timestamptz,
 ALTER TABLE public.items
   ADD COLUMN content_version text NOT NULL DEFAULT '',
   ADD COLUMN processed_version text,
+  ADD COLUMN requested_version text,
   ADD COLUMN queued_version text,
   ADD COLUMN failure_reason text CHECK (char_length(failure_reason)<=500),
   ADD COLUMN review_reasons text[] NOT NULL DEFAULT '{}',
@@ -55,6 +56,9 @@ REVOKE ALL ON FUNCTION public.caredesk_check_covered_members() FROM PUBLIC;
 CREATE FUNCTION public.caredesk_remove_covered_member() RETURNS trigger
 LANGUAGE plpgsql SET search_path=public,pg_catalog AS $$
 BEGIN
+ -- A whole-account cascade removes extractions itself. Updating them after the
+ -- owner row has gone would recheck the owner FK against a deleted account.
+ IF NOT EXISTS(SELECT 1 FROM public.users WHERE id=OLD.user_id) THEN RETURN OLD; END IF;
  UPDATE public.extractions SET covered_member_ids=array_remove(covered_member_ids,OLD.id)
  WHERE user_id=OLD.user_id AND OLD.id=ANY(covered_member_ids);
  RETURN OLD;
@@ -115,5 +119,6 @@ CREATE INDEX action_items_active_priority_idx ON public.action_items(user_id,sev
 
 COMMENT ON COLUMN public.items.email_excerpt IS 'Redacted excerpt only, at most1500characters. Never persist or queue full email bodies.';
 COMMENT ON COLUMN public.items.content_version IS 'Content revision used in deterministic BullMQ job IDs; jobs contain identifiers only.';
+COMMENT ON COLUMN public.items.requested_version IS 'Durable processing intent from a completed full inventory; previews alone do not request extraction.';
 COMMENT ON COLUMN public.extractions.manual_overrides IS 'Validated user corrections retained across reprocessing of a changed source.';
 COMMENT ON COLUMN public.links.to_member_id IS 'report_for can target a family member directly; other relations target items.';

@@ -3,10 +3,14 @@ services:
     image: redis:7.4-alpine
     ports:
       - "127.0.0.1:6379:6379"
-    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    command: ["redis-server", "--save", "", "--appendonly", "yes", "--appendfsync", "everysec"]
+    volumes:
+      - caredesk-redis:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 10
     restart: unless-stopped
+volumes:
+  caredesk-redis:

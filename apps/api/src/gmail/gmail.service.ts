@@ -106,6 +106,9 @@ export class GmailService {
   async fetchMessageText(userId: string, messageId: string): Promise<{
     messageId: string;
     text: string;
+    sender: string;
+    subject: string;
+    date: string | null;
     attachments: AttachmentMetadata[];
   }> {
     try {
@@ -116,7 +119,7 @@ export class GmailService {
       }, { timeout: 20_000 });
       if ((metadata.data.sizeEstimate ?? 0) > maxBytes) throw new PayloadTooLargeException('Message exceeds the read size limit.');
       const { data } = await gmail.users.messages.get({
-        userId: 'me', id: messageId, format: 'full', fields: 'id,payload',
+        userId: 'me', id: messageId, format: 'full', fields: 'id,internalDate,payload',
       }, { timeout: 20_000, maxContentLength: maxBytes * 2 });
       const { textParts, attachments } = collectMimeParts(data.payload);
       const plainParts = textParts.filter((part) => part.mimeType === 'text/plain');
@@ -142,6 +145,10 @@ export class GmailService {
       return {
         messageId,
         text: text.join('\n\n'),
+        sender: maskSensitiveText(header(data, 'from')),
+        subject: maskSensitiveText(header(data, 'subject')),
+        date: data.internalDate && Number.isFinite(Number(data.internalDate))
+          ? new Date(Number(data.internalDate)).toISOString() : null,
         attachments: attachments.map((attachment) => ({ ...attachment, filename: maskSensitiveText(attachment.filename) })),
       };
     } catch (error) { throw googleError(error, 'Gmail'); }

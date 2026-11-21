@@ -54,11 +54,10 @@ describe('metadata preview isolation and concurrency', () => {
     expect(test.query.mock.calls[0]?.[1]).toEqual(['source-1', 'owner-1']);
   });
 
-  it('atomically replaces the loaded first page using only owner-scoped metadata', async () => {
+  it('upserts a preview page without deleting previously processed records', async () => {
     const test = fixture();
     test.query
       .mockResolvedValueOnce({ rows: [source] })
-      .mockResolvedValueOnce({ rows: [], rowCount: 2 })
       .mockResolvedValueOnce({ rows: [{
         id: 'item-1', user_id: 'owner-1', source_id: 'source-1', external_id: 'file-1', source_type: 'drive',
         title: 'Insurance.pdf', mime_type: 'application/pdf', status: 'pending',
@@ -69,13 +68,11 @@ describe('metadata preview isolation and concurrency', () => {
     const response = await test.service.syncPreview('owner-1', 'source-1');
     expect(response.syncedCount).toBe(1);
     expect(response.items[0]).toMatchObject({ id: 'item-1', status: 'pending', externalId: 'file-1' });
-    const deleted = test.query.mock.calls[1];
-    expect(deleted?.[0]).toContain('source_id = $1 AND user_id = $2');
-    expect(deleted?.[1]).toEqual(['source-1', 'owner-1', ['file-1']]);
-    const inserted = test.query.mock.calls[2];
+    expect(test.query.mock.calls.some(([sql]) => String(sql).includes('DELETE FROM items'))).toBe(false);
+    const inserted = test.query.mock.calls[1];
     expect(inserted?.[1]).toEqual([
       'owner-1', 'source-1', 'file-1', 'drive', 'Insurance.pdf', 'application/pdf',
-      'https://drive.google.com/file/d/file-1/view', '2026-11-21T00:00:00Z',
+      'https://drive.google.com/file/d/file-1/view', '2026-11-21T00:00:00Z', expect.stringMatching(/^[a-f0-9]{64}$/),
     ]);
   });
 });

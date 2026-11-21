@@ -91,11 +91,14 @@ export class SourcesService {
       if (previous) {
         const changed = sourceConfigurationKey(sourceFromRow(previous)) !== sourceConfigurationKey(selected);
         if (changed) {
-          await client.query('DELETE FROM items WHERE source_id = $1 AND user_id = $2', [previous.id, userId]);
+          // Keep extraction history and corrections when changing a selection.
+          await client.query('UPDATE items SET in_scope=false WHERE source_id=$1 AND user_id=$2', [previous.id, userId]);
         }
         const updated = await client.query<SourceRow>(
           `UPDATE sources SET config = $3::jsonb,
-            last_synced_at = CASE WHEN $4 THEN NULL ELSE last_synced_at END
+            last_synced_at = CASE WHEN $4 THEN NULL ELSE last_synced_at END,
+            last_inventory_at = CASE WHEN $4 THEN NULL ELSE last_inventory_at END,
+            sync_error = CASE WHEN $4 THEN NULL ELSE sync_error END
            WHERE id = $1 AND user_id = $2 RETURNING *, last_synced_at::text AS sync_version`,
           [previous.id, userId, JSON.stringify(selected.config), changed],
         );

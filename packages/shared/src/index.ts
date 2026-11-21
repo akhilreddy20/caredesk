@@ -1,10 +1,9 @@
 import { z } from 'zod';
+import { PHASE2_DOC_TYPES } from './phase2';
+export * from './phase2';
+export * from './india';
 
-export const DOC_TYPES = [
-  'health_insurance', 'term_insurance', 'motor_insurance', 'vehicle_registration',
-  'puc', 'driving_licence', 'aadhaar', 'pan', 'rent_agreement', 'property_tax',
-  'electricity_bill', 'gas_bill', 'lab_report', 'other',
-] as const;
+export const DOC_TYPES = PHASE2_DOC_TYPES;
 export const docTypeSchema = z.enum(DOC_TYPES);
 export type DocType = z.infer<typeof docTypeSchema>;
 export const LANGUAGES = ['en', 'hi'] as const;
@@ -115,6 +114,9 @@ export interface Item {
   externalLink: string;
   modifiedAt: string | null;
   createdAt: string;
+  failureReason?: string | null;
+  reviewReasons?: string[];
+  processedAt?: string | null;
 }
 export interface FolderListResponse { folders: DriveFolder[]; nextPageToken?: string }
 export interface DriveFilesResponse { files: DriveFile[]; nextPageToken?: string }

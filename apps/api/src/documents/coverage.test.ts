@@ -78,11 +78,35 @@ describe('family coverage overview', () => {
       document({ doc_type: 'puc', vehicle_reg: 'KA 01 AB 1234' }, { id: 'puc-a' }),
     ], '2026-11-21');
     expect(overview.vehicleCoverage).toEqual([
-      { vehicleReg: 'KA01AB1234', motorInsurance: 'active', puc: 'active' },
-      { vehicleReg: 'KA02CD5678', motorInsurance: 'missing', puc: 'missing' },
+      { vehicleReg: '1234', motorInsurance: 'active', puc: 'active' },
+      { vehicleReg: '5678', motorInsurance: 'missing', puc: 'missing' },
     ]);
     expect(overview.groups.find((group) => group.docType === 'motor_insurance')).toMatchObject({ required: true, coverageStatus: 'missing' });
     expect(overview.groups.find((group) => group.docType === 'puc')).toMatchObject({ required: true, coverageStatus: 'missing' });
+  });
+
+  it('does not combine coverage for two private vehicle keys with the same visible suffix', () => {
+    const first = { vehicle_reg: '1234', vehicle_match_key: 'a'.repeat(64) };
+    const second = { vehicle_reg: '1234', vehicle_match_key: 'b'.repeat(64) };
+    const overview = buildFamilyOverview(mom, [
+      document({ ...first, doc_type: 'rc' }, { id: 'rc-a' }),
+      document({ ...second, doc_type: 'rc' }, { id: 'rc-b' }),
+      document({ ...first, doc_type: 'motor_insurance' }, { id: 'motor-a' }),
+      document({ ...first, doc_type: 'puc' }, { id: 'puc-a' }),
+    ], '2026-11-21');
+    expect(overview.vehicleCoverage).toEqual([
+      { vehicleReg: '1234', motorInsurance: 'active', puc: 'active' },
+      { vehicleReg: '1234', motorInsurance: 'missing', puc: 'missing' },
+    ]);
+    expect(overview.groups.find((group) => group.docType === 'motor_insurance')?.coverageStatus).toBe('missing');
+    expect(JSON.stringify(overview)).not.toContain(first.vehicle_match_key);
+    expect(JSON.stringify(overview)).not.toContain(second.vehicle_match_key);
+  });
+
+  it('does not infer vehicle identity from an unkeyed suffix', () => {
+    const overview = buildFamilyOverview(mom, [document({ doc_type: 'rc', vehicle_reg: '1234' })], '2026-11-21');
+    expect(overview.vehicleCoverage).toEqual([]);
+    expect(overview.groups.find((group) => group.docType === 'motor_insurance')?.required).toBe(false);
   });
 
   it('marks unresolved inventory as review instead of claiming missing or expired coverage', () => {
@@ -97,7 +121,7 @@ describe('family coverage overview', () => {
 
   it('defers absent vehicle coverage when an unreadable connected item might contain it', () => {
     const overview = buildFamilyOverview(mom, [document({ doc_type: 'rc', vehicle_reg: 'KA01AB1234' })], '2026-11-21', true);
-    expect(overview.vehicleCoverage).toEqual([{ vehicleReg: 'KA01AB1234', motorInsurance: 'review', puc: 'review' }]);
+    expect(overview.vehicleCoverage).toEqual([{ vehicleReg: '1234', motorInsurance: 'review', puc: 'review' }]);
   });
 
   it('does not declare required vehicle coverage from an uncertain RC extraction', () => {

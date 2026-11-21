@@ -67,6 +67,16 @@ describe('expiry and overdue action rules', () => {
     expect(actions([old, { ...renewed, memberId: mother.id }]).some((action) => action.kind === 'overdue')).toBe(true);
   });
 
+  it('does not use a newer policy for a different vehicle sharing the same visible suffix and owner', () => {
+    const old = doc('old', { doc_type: 'motor_insurance', vehicle_reg: '1234', vehicle_match_key: 'a'.repeat(64), issue_date: '2025-01-01', expiry_date: '2026-01-01' });
+    const other = doc('other', { doc_type: 'motor_insurance', vehicle_reg: '1234', vehicle_match_key: 'b'.repeat(64), issue_date: '2026-01-01', expiry_date: '2027-01-01' });
+    expect(actions([old, other]).filter((action) => action.kind === 'overdue')).toHaveLength(1);
+    const renewed = { ...other, fields: { ...other.fields, vehicle_match_key: old.fields.vehicle_match_key } };
+    expect(actions([old, renewed]).some((action) => action.kind === 'overdue')).toBe(false);
+    const unkeyed = [old, other].map((document) => ({ ...document, fields: { ...document.fields, vehicle_match_key: null } }));
+    expect(actions(unkeyed).some((action) => action.kind === 'overdue')).toBe(true);
+  });
+
   it('does not treat unknown expiry, blurry scans, failed jobs or a different owner as evidence', () => {
     const result = actions([
       doc('unknown', { expiry_date: null }), doc('blur', { confidence: 0.69 }),
@@ -184,6 +194,48 @@ describe('coverage gaps and action priority', () => {
     const puc = doc('puc', { doc_type: 'puc', vehicle_reg: 'KA01AB1234', expiry_date: '2027-02-01' });
     expect(actions([rc, duplicate, insurance, puc]).filter((action) => action.kind === 'missing')).toEqual([]);
     expect(actions([rc, insurance]).filter((action) => action.kind === 'missing')[0]?.dedupeKey).toContain(':puc:');
+  });
+
+  it('keeps separate gap identities when two private vehicle keys share the same visible suffix', () => {
+    const first = { vehicle_reg: '1234', vehicle_match_key: 'a'.repeat(64), expiry_date: '2030-01-01' };
+    const second = { ...first, vehicle_match_key: 'b'.repeat(64) };
+    const rcs = [doc('rc-a', { ...first, doc_type: 'rc' }), doc('rc-b', { ...second, doc_type: 'rc' })];
+    const gaps = actions(rcs).filter((action) => action.kind === 'missing');
+    expect(gaps).toHaveLength(4);
+    expect(new Set(gaps.map((action) => action.dedupeKey)).size).toBe(4);
+    expect(gaps.every((action) => action.facts.en.vehicle === 'vehicle ending 1234')).toBe(true);
+    expect(gaps.every((action) => action.titleHi.includes('1234'))).toBe(true);
+    expect(JSON.stringify(gaps)).not.toContain(first.vehicle_match_key);
+    expect(JSON.stringify(gaps)).not.toContain(second.vehicle_match_key);
+
+    const coverage = [doc('motor-a', { ...first, doc_type: 'motor_insurance' }), doc('puc-a', { ...first, doc_type: 'puc' })];
+    const remaining = actions([...rcs, ...coverage]).filter((action) => action.kind === 'missing');
+    expect(remaining).toHaveLength(2);
+    expect(remaining.every((action) => action.evidenceItemIds.join() === 'rc-b')).toBe(true);
+    expect(remaining.map((action) => action.dedupeKey)).toEqual(gaps.filter((action) => action.evidenceItemIds.includes('rc-b')).map((action) => action.dedupeKey));
+  });
+
+  it('matches full transient plates without suffix collisions and displays only their last four', () => {
+    const rcs = [doc('rc-a', { doc_type: 'rc', vehicle_reg: 'KA01AB1234', expiry_date: '2030-01-01' }),
+      doc('rc-b', { doc_type: 'rc', vehicle_reg: 'MH02CD1234', expiry_date: '2030-01-01' })];
+    const insured = doc('motor-a', { doc_type: 'motor_insurance', vehicle_reg: 'KA 01 AB 1234', expiry_date: '2030-01-01' });
+    const gaps = actions([...rcs, insured]).filter((action) => action.kind === 'missing');
+    expect(gaps.filter((action) => action.dedupeKey.includes(':motor_insurance:'))).toEqual([
+      expect.objectContaining({ evidenceItemIds: ['rc-b'], facts: expect.objectContaining({ en: expect.objectContaining({ vehicle: 'vehicle ending 1234' }) }) }),
+    ]);
+    expect(JSON.stringify(gaps)).not.toMatch(/KA01AB1234|MH02CD1234/);
+
+    const bharat = doc('rc-bh', { doc_type: 'rc', vehicle_reg: '22 BH 1234 AA', expiry_date: '2030-01-01' });
+    const bharatPolicy = doc('motor-bh', { doc_type: 'motor_insurance', vehicle_reg: '22BH1234AA', expiry_date: '2030-01-01' });
+    const bhGaps = actions([bharat, bharatPolicy]).filter((action) => action.kind === 'missing');
+    expect(bhGaps).toHaveLength(1);
+    expect(bhGaps[0]?.dedupeKey).toContain(':puc:');
+    expect(bhGaps[0]?.facts.en.vehicle).toBe('vehicle ending 34AA');
+  });
+
+  it('does not infer a vehicle identity from an unkeyed registration suffix', () => {
+    const rc = doc('rc', { doc_type: 'rc', vehicle_reg: '1234', expiry_date: '2030-01-01' });
+    expect(actions([rc]).filter((action) => action.kind === 'missing')).toEqual([]);
   });
 
   it('defers missing-record claims during incomplete sync and excludes disconnected sources', () => {

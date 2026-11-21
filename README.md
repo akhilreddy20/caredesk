@@ -15,7 +15,7 @@ Existing installations should follow [the Windows upgrade guide](docs/local-only
 | `apps/web` | React/TypeScript/Vite/Tailwind/RTK Query: onboarding, sources, review and settings |
 | `apps/api` | NestJS REST, Google OAuth, BullMQ, local readers/OCR, rules, corrections, linking, actions and keyword search |
 | `packages/shared` | Domain/Zod contracts, Indian date/amount utilities and correction-rule types |
-| `supabase/migrations` | Immutable sequential migrations; `0005_local_correction_rules.sql` adds local learning/audit |
+| `supabase/migrations` | Immutable sequential migrations; `0005_local_correction_rules.sql` adds local learning/audit and `0006_mask_vehicle_identifiers.sql` masks retained vehicle identifiers |
 | `fixtures/classifier-training.json` | Separate synthetic corpus for the local TF-IDF/logistic classifier |
 | `fixtures/local-only` | English/Hindi scans and separate correction-learning training/held-out fixtures |
 | `scripts/eval-extraction.mjs` | Field/type/person/review evaluation and before/after corrections |
@@ -141,7 +141,7 @@ Classification combines exact sender-domain provider hints, weighted English/Hin
 
 Starter provider profiles cover Star Health, HDFC ERGO, LIC, SBI, BESCOM and Parivahan/transport documents. They provide synonyms, anchors and limited adjacent-line layout hints before generic fallback. They are tested starter configurations, not a promise to cover every real provider layout.
 
-Dates use explicit Indian numeric/English/Hindi formats, labelled context and nearby candidates. Issue, cover-start, expiry and payment-due roles remain distinct; conflicts require review. Amounts support ₹/Rs./INR, Indian commas and lakh/crore. Sensitive references use last-four suffixes; normalized vehicle registration remains a dedicated matching field. Person assignment uses aliases, normalization, Hindi transliteration and fuzzy score/margin checks.
+Dates use explicit Indian numeric/English/Hindi formats, labelled context and nearby candidates. Issue, cover-start, expiry and payment-due roles remain distinct; conflicts require review. Amounts support ₹/Rs./INR, Indian commas and lakh/crore. Sensitive references and vehicle registrations are stored and displayed using last-four suffixes. The full registration exists only transiently during local extraction; the server computes a user-scoped HMAC fingerprint for linking and coverage checks. A suffix alone never establishes a vehicle match. Person assignment uses aliases, normalization, Hindi transliteration and fuzzy score/margin checks.
 
 Factual evidence includes a masked snippet and source line, plus page when available. DOCX/email text has no reliable physical page, so page is null. OCR evidence includes confidence. Overall confidence combines classification, label strength, candidate agreement and OCR quality; it is not a calibrated probability. Below **0.7**, or with no expiry on an expiring type, a record requires review and cannot drive a confident alert.
 

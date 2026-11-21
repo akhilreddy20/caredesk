@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
-import { extractionOutputSchema, type ExtractionOutput, type FamilyMember, type ItemStatus } from '@caredesk/shared';
+import { extractionOutputSchema, normalizeVehicleRegistration, type ExtractionOutput, type FamilyMember, type ItemStatus } from '@caredesk/shared';
 import type { QueryResultRow } from 'pg';
 import { ZodError } from 'zod';
 import { ActionsService } from '../actions/actions.service';
@@ -64,6 +64,12 @@ const DOCUMENT_COLUMNS = `
   e.id AS extraction_id, e.member_id, e.fields, e.covered_member_ids,
   e.assignment_score, e.assignment_reason, e.manual_overrides, e.updated_at`;
 
+/** Internal matching metadata is neither an editable field nor a display value. */
+function displayFields(fields: ExtractionOutput): Omit<ExtractionOutput, 'vehicle_match_key'> {
+  const { vehicle_match_key: _vehicleIdentity, ...visible } = redactExtraction(fields);
+  return visible;
+}
+
 @Injectable()
 export class DocumentsService {
   constructor(
@@ -112,11 +118,11 @@ export class DocumentsService {
         ], failureReason: row.failure_reason ? maskSensitiveText(row.failure_reason) : null,
       },
       extraction: parsed.success && row.extraction_id ? {
-        id: row.extraction_id, fields: redactExtraction(parsed.data),
+        id: row.extraction_id, fields: displayFields(parsed.data),
         memberId: row.member_id, coveredMemberIds: row.covered_member_ids ?? [],
         assignmentScore: row.assignment_score === null ? null : Number(row.assignment_score),
         assignmentReason: row.assignment_reason,
-        manuallyCorrectedFields: overrides.success ? Object.keys(overrides.data).sort() : [],
+        manuallyCorrectedFields: overrides.success ? Object.keys(overrides.data).filter((field) => field !== 'vehicle_match_key').sort() : [],
         updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : null,
       } : null,
       links: links.rows.map((link) => ({
@@ -145,12 +151,24 @@ export class DocumentsService {
       throw new ConflictException('The source changed or is being processed. Sync it and reload before correcting.');
     }
     const { reviewed, learn, ...changes } = patch.data;
+    if (Object.hasOwn(changes, 'vehicle_reg')) {
+      if (base.success && changes.vehicle_reg === base.data.vehicle_reg) {
+        // Forms show the stored suffix. An unchanged value is not a new vehicle
+        // correction and must preserve the existing server-owned identity.
+        delete changes.vehicle_reg;
+      } else if (changes.vehicle_reg !== null && !normalizeVehicleRegistration(changes.vehicle_reg)) {
+        throw new BadRequestException('Enter the full Indian registration when changing the vehicle; only its last four characters will be stored.');
+      }
+    }
     if (initial && (reviewed !== true || changes.doc_type === undefined)) {
       throw new BadRequestException('Choose a document type and confirm manual review before creating its record.');
     }
     const previous = storedFieldsPatchSchema.safeParse(row.manual_overrides);
     // One means explicitly checked by a person here; it is not a model confidence.
     const overrides = { ...(previous.success ? previous.data : {}), ...changes, ...(reviewed ? { confidence: 1 } : {}) };
+    // A new registration must never reuse a fingerprint attached to an older
+    // manual override. RecordStore computes its new key from the transient value.
+    if (Object.hasOwn(changes, 'vehicle_reg')) delete overrides.vehicle_match_key;
     let merged: ExtractionOutput;
     try { merged = mergeManualOverrides(base.success ? base.data : emptyExtraction(), overrides); }
     catch (error) {

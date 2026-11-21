@@ -38,6 +38,8 @@ export const extractionOutputSchema = z.object({
   due_date: isoDate.nullable(),
   covered_persons: z.array(z.string().trim().min(1).max(120)).max(30),
   vehicle_reg: z.string().trim().min(4).max(24).regex(/^[A-Z0-9 -]+$/).nullable(),
+  // Server-owned, per-user HMAC. A visible suffix is never a vehicle identity.
+  vehicle_match_key: z.string().regex(/^[a-f0-9]{64}$/).nullable().optional(),
   summary: z.string().trim().min(1).max(500).refine((value) => summarySentenceCount(value) <= 2, 'Summary must contain at most two sentences'),
   confidence: z.number().min(0).max(1),
   evidence: z.array(z.object({

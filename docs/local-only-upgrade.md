@@ -12,6 +12,8 @@ Stop `pnpm dev` with **Ctrl+C**. Preserve your existing `.env`, Google OAuth cre
 
 Migration `0005_local_correction_rules.sql` adds correction-rule tables and their audit. It revokes old external-AI permissions while retaining historical tables. Older extraction records without local-rules provenance are quarantined for fresh local processing: fields and manual corrections remain, but stale active alerts stop participating until trusted local rules rebuild them. Previously handled decisions remain in history. Retained manual corrections require fresh review after automatic reprocessing.
 
+The additive `0006_mask_vehicle_identifiers.sql` migration masks historical full vehicle registrations in retained records. New processing stores only the last four in `vehicle_reg`; a server-generated, user-scoped HMAC fingerprint in `vehicle_match_key` supports linking and RC coverage checks. The full plate is handled only transiently while parsing the source. Two plates sharing the same last four are not treated as the same vehicle. Vehicle-related records need fresh local processing to establish the protected matching identity.
+
 Original migrations `0001`–`0004` remain unchanged. Do not edit their checksums or delete the migration ledger to bypass an error.
 
 ## 2. Extract and apply

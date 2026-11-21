@@ -11,6 +11,7 @@ describe('document correction validation', () => {
     {}, [], null, { member_id: 'someone' }, { full_policy_number: '123456789012' },
     { reference_last4: '1234567' }, { expiry_date: '31/02/2026' }, { expiry_date: '2026-02-31' }, { coverage_start_date: '2026-02-31' },
     { confidence: 2 }, { amount: { value: -1, currency: 'INR' } }, { processing: { extractor: 'rules' } },
+    { vehicle_reg: 'KA01AB1234', vehicle_match_key: 'a'.repeat(64) }, { vehicle_match_key: null },
   ])('rejects empty, unknown, sensitive, and malformed corrections: %j', (input) => {
     expect(documentFieldsPatchSchema.safeParse(input).success).toBe(false);
   });
@@ -20,6 +21,13 @@ describe('document correction validation', () => {
     expect(documentFieldsPatchSchema.safeParse({ reviewed: 'true' }).success).toBe(false);
     expect(documentFieldsPatchSchema.safeParse({ reviewed: false }).success).toBe(false);
     expect(storedFieldsPatchSchema.safeParse({ reviewed: true }).success).toBe(false);
+  });
+
+  it('accepts a server-owned key only in persisted overrides, never a client patch', () => {
+    const stored = { vehicle_reg: '1234', vehicle_match_key: 'a'.repeat(64) };
+    expect(storedFieldsPatchSchema.parse(stored)).toEqual(stored);
+    expect(storedFieldsPatchSchema.safeParse({ ...stored, vehicle_match_key: 'not-a-fingerprint' }).success).toBe(false);
+    expect(documentFieldsPatchSchema.safeParse(stored).success).toBe(false);
   });
 
   it('parses optional strong If-Match correction versions', () => {

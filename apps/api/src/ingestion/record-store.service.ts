@@ -1,5 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { EXPIRING_DOC_TYPES, extractionOutputSchema, type ExtractionOutput, type SourceType } from '@caredesk/shared';
+import { ConfigService } from '@nestjs/config';
+import { createHmac } from 'node:crypto';
+import { EXPIRING_DOC_TYPES, extractionOutputSchema, normalizeVehicleRegistration, vehicleDisplayLast4, vehicleMatchIdentity, type ExtractionOutput, type SourceType } from '@caredesk/shared';
 import type { PoolClient } from 'pg';
 import { DatabaseService } from '../common/database.service';
 import { redactSensitiveText, maskSensitiveText } from '../common/privacy';
@@ -26,9 +28,20 @@ export interface StoredChunk { content: string; origin: 'source' | 'extraction' 
 
 export function mergeManualOverrides(base: ExtractionOutput, overrides: Partial<ExtractionOutput>): ExtractionOutput {
   const merged = { ...base, ...overrides };
+  if (Object.hasOwn(overrides, 'vehicle_reg')) {
+    // A suffix-only legacy override must not borrow the identity of a newly
+    // parsed, potentially different vehicle. Only its own stored key can survive.
+    if (!overrides.vehicle_reg || normalizeVehicleRegistration(overrides.vehicle_reg) || !overrides.vehicle_match_key) {
+      delete merged.vehicle_match_key;
+    }
+  } else {
+    // Keys are metadata attached to a vehicle correction, not independent edits.
+    if (base.vehicle_match_key !== undefined) merged.vehicle_match_key = base.vehicle_match_key;
+    else delete merged.vehicle_match_key;
+  }
   let evidence = [...merged.evidence];
   for (const field of Object.keys(overrides) as (keyof ExtractionOutput)[]) {
-    if (field === 'evidence' || field === 'processing') continue;
+    if (field === 'evidence' || field === 'processing' || field === 'vehicle_match_key') continue;
     evidence = evidence.filter((entry) => entry.field !== field && !entry.field.startsWith(`${field}.`));
     const value = merged[field];
     if (value !== null) {
@@ -36,7 +49,7 @@ export function mergeManualOverrides(base: ExtractionOutput, overrides: Partial<
       evidence.push({ field, quote: `User correction: ${field}=${rendered}`.slice(0, 500) });
     }
   }
-  if (!Object.hasOwn(overrides, 'summary') && Object.keys(overrides).some((key) => !['evidence', 'confidence'].includes(key))) {
+  if (!Object.hasOwn(overrides, 'summary') && Object.keys(overrides).some((key) => !['evidence', 'confidence', 'vehicle_match_key'].includes(key))) {
     merged.summary = `This ${merged.doc_type.replaceAll('_', ' ')} record includes user corrections. Review the linked source for its original wording.`;
   }
   return redactExtraction(extractionOutputSchema.parse({ ...merged, evidence }));
@@ -52,7 +65,29 @@ export function fieldReviewReasons(fields: ExtractionOutput): string[] {
   if (['renewal_notice', 'premium_receipt', 'utility_bill'].includes(fields.doc_type) && !fields.amount) reasons.push('missing_amount');
   if (fields.doc_type === 'premium_receipt' && !fields.issue_date) reasons.push('missing_issue_date');
   if (['rc', 'puc', 'motor_insurance'].includes(fields.doc_type) && !fields.vehicle_reg) reasons.push('missing_vehicle_reg');
+  if (fields.vehicle_reg && !vehicleMatchIdentity(fields)) reasons.push('vehicle_identity_needs_review');
   return reasons;
+}
+
+/** Full plates are transient. Persist only their display suffix and a scoped HMAC. */
+export function protectVehicleForStorage(userId: string, input: ExtractionOutput, overrides: Partial<ExtractionOutput>, key: Buffer): {
+  fields: ExtractionOutput; manualOverrides: Partial<ExtractionOutput>;
+} {
+  if (key.length !== 32) throw new Error('The vehicle identity key must contain exactly 32 bytes');
+  const full = normalizeVehicleRegistration(input.vehicle_reg);
+  const matchKey = full
+    ? createHmac('sha256', key).update('caredesk:vehicle-match:v1\0').update(userId).update('\0').update(full).digest('hex')
+    : input.vehicle_reg && input.vehicle_match_key && /^[a-f0-9]{64}$/u.test(input.vehicle_match_key)
+      ? input.vehicle_match_key : null;
+  const fields = redactExtraction(extractionOutputSchema.parse({ ...input,
+    vehicle_reg: vehicleDisplayLast4(input.vehicle_reg), vehicle_match_key: matchKey }));
+  // Persist the canonical redacted value of each override, never the caller's
+  // original prose or full identifiers. Keep the identity with a vehicle override.
+  const manualOverrides: Partial<ExtractionOutput> = Object.fromEntries(Object.keys(overrides)
+    .filter((field) => field !== 'processing' && field !== 'vehicle_match_key' && Object.hasOwn(fields, field))
+    .map((field) => [field, fields[field as keyof ExtractionOutput]]));
+  if (Object.hasOwn(manualOverrides, 'vehicle_reg')) manualOverrides.vehicle_match_key = matchKey;
+  return { fields, manualOverrides };
 }
 
 /** Bounded, redacted chunks; the source string itself is never persisted. */
@@ -80,7 +115,7 @@ export function structuredText(fields: ExtractionOutput, correction = false): st
     fields.reference_last4 ? `Reference ending: ${fields.reference_last4}` : '',
     fields.amount ? `Amount: ${fields.amount.currency} ${fields.amount.value}` : '',
     ...(['issue_date', 'coverage_start_date', 'expiry_date', 'due_date'] as const).map((field) => fields[field] ? `${field.replaceAll('_', ' ')}: ${fields[field]}` : ''),
-    fields.vehicle_reg ? `Vehicle registration: ${fields.vehicle_reg}` : '',
+    fields.vehicle_reg ? `Vehicle registration ending: ${vehicleDisplayLast4(fields.vehicle_reg)}` : '',
     fields.covered_persons.length ? `Covered persons: ${fields.covered_persons.join(', ')}` : '',
     // Original quotes may mention an old amount in otherwise valid date evidence.
     // Corrected retrieval therefore uses canonical fields only, with provenance.
@@ -91,18 +126,23 @@ export function structuredText(fields: ExtractionOutput, correction = false): st
 
 @Injectable()
 export class RecordStoreService {
+  private readonly vehicleIdentityKey: Buffer;
   constructor(
     @Inject(DatabaseService) private readonly db: DatabaseService,
     @Inject(FamilyService) private readonly family: FamilyService,
     @Inject(AssignmentService) private readonly assignment: AssignmentService,
-  ) {}
+    @Inject(ConfigService) config: ConfigService,
+  ) {
+    this.vehicleIdentityKey = Buffer.from(config.getOrThrow<string>('TOKEN_ENCRYPTION_KEY'), 'base64');
+    if (this.vehicleIdentityKey.length !== 32) throw new Error('TOKEN_ENCRYPTION_KEY must contain exactly 32 bytes');
+  }
 
   async persist(input: PersistRecordInput): Promise<boolean> {
-    const fields = redactExtraction(extractionOutputSchema.parse(input.fields));
+    const { fields, manualOverrides: overrides } = protectVehicleForStorage(input.userId,
+      extractionOutputSchema.parse(input.fields), input.manualOverrides ?? {}, this.vehicleIdentityKey);
     const members = await this.family.list(input.userId);
     const assignment = this.assignment.assign(fields.person_name, fields.covered_persons, members);
     const reviewReasons = [...new Set([...input.reviewReasons, ...fieldReviewReasons(fields), ...assignment.reviewReasons])];
-    const overrides = input.manualOverrides ?? {};
     const hasCorrections = input.correction || Object.keys(overrides).length > 0;
     const chunks: StoredChunk[] = [];
     // Once corrected, retain only the corrected record in retrieval so source text

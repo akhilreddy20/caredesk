@@ -8,7 +8,7 @@ The starting release had rules/local-model/hybrid extractors, a consented extern
 
 The current release removes all language-model implementations, model clients, external provider dispatch and polishing. It preserves the `Extractor` interface with exactly one implementation, `LocalRulesExtractor`. `ExtractionService` is a facade over that implementation. Original structured document/API contracts remain where possible; evidence coordinates and processing diagnostics are additive fields, and corrections gain optional learning metadata.
 
-Provider profiles are versioned **configuration**, not a new provider database. Migration `0005_local_correction_rules.sql` adds only the local rule/audit tables, revokes historical external permissions and quarantines unverified legacy extraction provenance. Existing users, source IDs, family assignments, retained fields/corrections, original links and handled decisions are preserved. Old extraction results cannot keep driving the active feed while awaiting fresh local processing.
+Provider profiles are versioned **configuration**, not a new provider database. Migration `0005_local_correction_rules.sql` adds the local rule/audit tables, revokes historical external permissions and quarantines unverified legacy extraction provenance. The additive `0006_mask_vehicle_identifiers.sql` migration masks historical full registrations in retained records. Existing users, source IDs, family assignments and handled decisions are preserved. Old extraction results cannot keep driving the active feed while awaiting fresh local processing.
 
 ## Local text acquisition
 
@@ -37,7 +37,9 @@ Starter profiles cover Star Health, HDFC ERGO, LIC, SBI, BESCOM and Parivahan/tr
 
 Indian dates support DD/MM/YYYY, ordinal/day/month English forms and Hindi month names/digits. Labels establish issue, cover-start, expiry and payment-due roles; nearby candidates and agreement determine selection. Historical, illustrative and conflicting dates are not promoted to current facts.
 
-Amounts support ₹, Rs., INR, Indian commas and lakh/crore, with payable/premium context distinguished from unrelated amounts. References and licence/account/policy identifiers are recognized by patterns and stored as last-four suffixes. Vehicle registration is normalized separately because linking and RC coverage checks depend on it. Names are matched to family members through aliases, normalization, Hindi transliteration and fuzzy-score separation; an uncertain match remains unassigned.
+Amounts support ₹, Rs., INR, Indian commas and lakh/crore, with payable/premium context distinguished from unrelated amounts. References and licence/account/policy identifiers are recognized by patterns and stored as last-four suffixes. Vehicle registration is also stored as last four: `vehicle_reg` exposes the suffix, while an optional server-owned `vehicle_match_key` contains a user-scoped, 64-hex-character HMAC fingerprint. The full normalized registration is used only in transient local extraction before persistence. Linking and RC coverage use the fingerprint and never infer vehicle equality from a shared suffix. Names are matched to family members through aliases, normalization, Hindi transliteration and fuzzy-score separation; an uncertain match remains unassigned.
+
+The matching key is internal metadata: document responses omit it, and correction requests cannot supply it. Migration `0006_mask_vehicle_identifiers.sql` clears untrustworthy historical keys and queues affected in-scope vehicle records for reprocessing. A last-four-only historical record cannot establish a matching identity until the source is read again or a full registration is supplied for a local correction.
 
 Evidence includes a masked source quote, one-based line, and page where available. Page is null for text without physical-page information. Coordinates identify retained evidence for review; they do not imply that CareDesk stores a complete rendered original. OCR evidence carries confidence as well.
 
@@ -89,11 +91,11 @@ Historical consent/approval/audit tables remain to preserve schema and audit his
 
 ## Storage and migration
 
-Records remain in the configured local PostgreSQL database; jobs use local Redis. Stored material includes identity/encrypted refresh tokens, family data, source settings/IDs/links, masked metadata, structured fields, short evidence/chunks, corrections, learned labels/audit, links/actions and decisions. Email excerpts are capped at 1,500 characters. Originals, full email bodies and generated draft bodies are not retained.
+Records remain in the configured local PostgreSQL database; jobs use local Redis. Stored material includes identity/encrypted refresh tokens, family data, source settings/IDs/links, masked metadata, structured fields, short evidence/chunks, corrections, learned labels/audit, links/actions and decisions. Email excerpts are capped at 1,500 characters. Vehicle fields, evidence, chunks and alert text retain only the last four registration characters; the separate matching fingerprint permits same-vehicle checks without retaining the full plate. Originals, full email bodies and generated draft bodies are not retained.
 
 An old remote Supabase database is not copied or deleted automatically. Strict startup rejects that URL. Retaining its data requires a separate explicit export/restore with compatible PostgreSQL tooling, preserving the migration ledger and encryption key. That operator transfer necessarily contacts the old host and is distinct from document processing. See [the Windows guide](local-only-upgrade.md#3-prepare-local-storage).
 
-The upgrade marks legacy extraction records without `processing.engine=local_rules` for fresh local processing. Their stored fields/manual overrides remain available for history and review; current alerts are withheld until the rule pipeline establishes trusted records again. Previously handled action decisions remain. This prevents former model-derived records from silently satisfying the new local-only behavior.
+The upgrade marks legacy extraction records without `processing.engine=local_rules` for fresh local processing. Their stored fields/manual overrides remain available for history and review, with historical vehicle identifiers masked by migration `0006_mask_vehicle_identifiers.sql`; current alerts are withheld until the rule pipeline establishes trusted records again. Previously handled action decisions remain. This prevents former model-derived records from silently satisfying the new local-only behavior.
 
 ## Evaluation method
 
@@ -113,6 +115,8 @@ The evaluator runs actual text readers, native OCR when available, extraction, a
 | Failures | Field differences, unavailable readers/OCR and review reasons |
 
 Readable English/Hindi image fixtures exercise local OCR in addition to the existing PDF/DOCX/email examples. A failed/unavailable OCR run is reported, not substituted with a sidecar's expected text. Retaining an original-script name can affect strict text equality without affecting correct family assignment; the two metrics remain separate.
+
+Field accuracy compares transient extractor candidates, including full synthetic vehicle registrations before the persistence boundary. Separate database and sync-to-actions tests verify that retained registration fields, evidence, chunks and alert text contain only the suffix and that vehicle matching uses server-created fingerprints.
 
 The correction experiment uses five synthetic user corrections from one provider as training observations. It evaluates four **different** documents from that provider before and after applying the learned labels. Corrected literal values vary between documents, demonstrating that the rules locate new values instead of memorizing training answers. These records are separate from the classifier corpus and main accuracy fixtures.
 

@@ -56,6 +56,24 @@ describe('metadata identifier masking regressions', () => {
     expect(redactSensitiveText(source)).toBe(`${'Synthetic text '.repeat(60)}Policy number: ••••4321`);
   });
 
+  it.each(['KA01AB1234', 'ka 01 ab 1234', 'KA-01-AB-1234', 'KA_01_AB_1234', 'KA–01–AB–1234', 'KA ०१ AB १२३४'])('masks the complete state registration %s in metadata and evidence', (registration) => {
+    expect(maskSensitiveText(`RC_${registration}_scan.pdf`)).toBe('RC_••••1234_scan.pdf');
+    expect(redactSensitiveText(`Vehicle registration: ${registration}\nValid till: 12/12/2026`))
+      .toBe('Vehicle registration: ••••1234\nValid till: 12/12/2026');
+  });
+
+  it.each(['22BH1234AA', '22 BH 1234 AA', '22-BH-1234-AA', '२२_BH_१२३४_AA'])('masks the Bharat-series registration %s while preserving only four final characters', (registration) => {
+    expect(redactSensitiveText(`वाहन ${registration}.png`)).toBe('वाहन ••••34AA.png');
+  });
+
+  it('masks every vehicle occurrence in a long chunk without altering dates or already masked suffixes', () => {
+    const source = `Issued on 12 Nov 2026. ${'Synthetic evidence '.repeat(40)}KA01AB1234; 22 BH 1234 AA.`;
+    const result = redactSensitiveText(source);
+    expect(result).toBe(`Issued on 12 Nov 2026. ${'Synthetic evidence '.repeat(40)}••••1234; ••••34AA.`);
+    expect(redactSensitiveText(result)).toBe(result);
+    expect(redactSensitiveText('Vehicle ending 1234; पंजीकरण ••••34AA')).toBe('Vehicle ending 1234; पंजीकरण ••••34AA');
+  });
+
   it('preserves ordinary renewal text, dates, file suffixes and already masked values', () => {
     const ordinary = 'Policy renewal due 21/11/2026';
     expect(maskSensitiveText(ordinary)).toBe(ordinary);

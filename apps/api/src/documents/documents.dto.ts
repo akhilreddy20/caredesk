@@ -1,10 +1,10 @@
 import { extractionOutputSchema, learningHintSchema } from '@caredesk/shared';
 import { z } from 'zod';
 
-/** The review flag is a transport instruction, never an extracted document field. */
+/** Stored overrides can contain a server-computed vehicle key, never parser metadata. */
 export const storedFieldsPatchSchema = z.object(extractionOutputSchema.shape).omit({ processing: true }).partial().strict();
 /** Dates are validated again after merge, when their correction evidence is available. */
-export const documentFieldsPatchSchema = storedFieldsPatchSchema.extend({ reviewed: z.boolean().optional(),
+export const documentFieldsPatchSchema = storedFieldsPatchSchema.omit({ vehicle_match_key: true }).extend({ reviewed: z.boolean().optional(),
   learn: z.array(learningHintSchema).min(1).max(8).optional() })
   .refine((value) => Object.keys(value).some((key) => !['reviewed', 'learn'].includes(key)) || value.reviewed === true,
     'Provide a field to correct or explicitly confirm review');

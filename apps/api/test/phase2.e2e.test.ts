@@ -131,7 +131,7 @@ beforeAll(async () => {
   for (const [key, value] of Object.entries(environment)) { previous.set(key, process.env[key]); process.env[key] = value; }
   manifest = JSON.parse(await readFile(new URL('manifest.json', fixtureRoot), 'utf8')) as Manifest;
   database = new PGlite({ extensions: { vector } });
-  for (const file of ['0001_caredesk_phase1.sql', '0002_processing_actions.sql', '0003_model_free_processing.sql', '0004_local_first_privacy.sql', '0005_local_correction_rules.sql']) {
+  for (const file of ['0001_caredesk_phase1.sql', '0002_processing_actions.sql', '0003_model_free_processing.sql', '0004_local_first_privacy.sql', '0005_local_correction_rules.sql', '0006_mask_vehicle_identifiers.sql']) {
     await database.exec(`BEGIN;\n${await readFile(new URL(`../../../supabase/migrations/${file}`, import.meta.url), 'utf8')}\nCOMMIT;`);
   }
   await database.exec('SET search_path=public,extensions,pg_catalog');
@@ -202,8 +202,8 @@ describe('Phase 2: actual local parsers, HTTP, PostgreSQL, and no AI providers',
     expect(inventory.filter((item) => item.status === 'done')).toHaveLength(6);
     expect(inventory.filter((item) => item.status === 'needs_review')).toHaveLength(2);
     expect(inventory.find((item) => item.externalId === 'blurry-warranty')).toMatchObject({ status: 'needs_review', reviewReasons: expect.arrayContaining(['low_confidence', 'manual_entry_required', 'person_unassigned']) });
-    const records = await database.query<{ external_id: string; fields: ExtractionOutput; member_id: string | null; name: string | null; status: string }>(
-      'SELECT i.external_id,e.fields,e.member_id,m.name,i.status FROM items i JOIN extractions e ON e.item_id=i.id LEFT JOIN family_members m ON m.id=e.member_id ORDER BY i.external_id');
+    const records = await database.query<{ external_id: string; fields: ExtractionOutput; vehicle_reg: string | null; member_id: string | null; name: string | null; status: string }>(
+      'SELECT i.external_id,e.fields,e.vehicle_reg,e.member_id,m.name,i.status FROM items i JOIN extractions e ON e.item_id=i.id LEFT JOIN family_members m ON m.id=e.member_id ORDER BY i.external_id');
     expect(records.rows).toHaveLength(8);
     for (const record of records.rows) {
       const fixture = manifest.cases.find((entry) => entry.id === record.external_id)!;
@@ -211,8 +211,12 @@ describe('Phase 2: actual local parsers, HTTP, PostgreSQL, and no AI providers',
       for (const field of ['doc_type', 'person_name', 'provider', 'reference_last4', 'amount', 'issue_date', 'expiry_date', 'due_date', 'covered_persons', 'vehicle_reg'] as const) {
         if (fixture.id === 'lab-mom-hi' && field === 'person_name') expect(record.fields[field]).toBe('सावित्री');
         else if (fixture.id === 'renewal-self-unpaid' && field === 'expiry_date') expect(record.fields[field]).toBeNull();
+        else if (field === 'vehicle_reg') expect(record.fields[field]).toBe(expected.vehicle_reg?.slice(-4) ?? null);
         else expect(record.fields[field], `${fixture.id}.${field}`).toEqual(expected[field]);
       }
+      expect(record.vehicle_reg).toBe(expected.vehicle_reg?.slice(-4) ?? null);
+      if (expected.vehicle_reg) expect(record.fields.vehicle_match_key).toMatch(/^[a-f0-9]{64}$/u);
+      else expect(record.fields.vehicle_match_key ?? null).toBeNull();
       if (fixture.id === 'blurry-warranty') expect(record.member_id).toBeNull();
       else expect(record.member_id).not.toBeNull();
     }
@@ -233,10 +237,23 @@ describe('Phase 2: actual local parsers, HTTP, PostgreSQL, and no AI providers',
     expect(priorities).toEqual([...priorities].sort());
     expect(feed.actions.filter((action) => action.kind === 'missing')).toHaveLength(3);
     expect(feed.actions.every((action) => action.suggestedNextStep && action.translations.hi.title && action.translationStatus === 'template')).toBe(true);
-    const persisted = await database.query<{ content: string }>(`SELECT content FROM chunks UNION ALL SELECT fields::text FROM extractions UNION ALL SELECT email_excerpt FROM items WHERE email_excerpt IS NOT NULL`);
+    const persisted = await database.query<{ content: string }>(`
+      SELECT to_jsonb(e)::text AS content FROM extractions e
+      UNION ALL SELECT to_jsonb(c)::text FROM chunks c
+      UNION ALL SELECT to_jsonb(i)::text FROM items i
+      UNION ALL SELECT to_jsonb(a)::text FROM action_items a
+      UNION ALL SELECT to_jsonb(l)::text FROM links l`);
     const allText = JSON.stringify(persisted.rows);
     expect(allText).not.toContain('NEVER_PERSIST_FULL_EMAIL_BODY');
     expect(allText).not.toContain('SH-2025-004321');
+    // Fixture expectations describe transient extraction. Persisted identifiers,
+    // evidence, source chunks and generated alerts may expose only the suffix.
+    for (const plate of ['TS09AB1234', 'KA01CD5678']) {
+      expect(allText).not.toContain(plate);
+      expect(JSON.stringify(feed.actions)).not.toContain(plate);
+    }
+    expect(records.rows.find((record) => record.external_id === 'motor-self-overdue')?.fields.vehicle_match_key)
+      .toBe(records.rows.find((record) => record.external_id === 'renewal-self-unpaid')?.fields.vehicle_match_key);
     expect((await database.query<{ maximum: number }>('SELECT max(length(email_excerpt))::int AS maximum FROM items')).rows[0]?.maximum).toBeLessThanOrEqual(1500);
     expect(await startSync()).toMatchObject({ enqueued: 0, unchanged: 8 });
     expect(extractionCalls).toBe(8); expect(externalCalls).toEqual([]);
@@ -252,7 +269,7 @@ describe('Phase 2: actual local parsers, HTTP, PostgreSQL, and no AI providers',
         needsReviewAfter: reviewedInventory.filter((item) => item.status === 'needs_review').length, links: links.rows.length,
         conflicts: links.rows.flatMap((link) => link.conflicts).length, gaps: feed.actions.filter((action) => action.kind === 'missing').length, actions: feed.total },
       actions: feed.actions.map((action) => ({ kind: action.kind, severity: action.severity, title: action.title, detail: action.detail, suggestedNextStep: action.suggestedNextStep, dueDate: action.dueDate, hindi: action.translations.hi })),
-      accuracyReport: 'Run pnpm eval:caredesk for the actual three-mode comparison; human corrections are not scored as extraction.', failures: [],
+      accuracyReport: 'Run pnpm eval:extraction for actual local-rule field/type/person/review accuracy; human corrections are not scored as automated extraction.', failures: [],
       expectedReviewCases: ['blurry-warranty: OCR deliberately disabled in this integration test', 'renewal-self-unpaid: historical expiry does not establish a current expiry'], manualReviews: 2, outboundAiCalls: externalCalls.length,
     };
     const reportUrl = new URL('../../../.artifacts/phase2-demo-report.json', import.meta.url);

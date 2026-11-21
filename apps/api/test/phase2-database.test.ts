@@ -14,6 +14,9 @@ let database: PGlite;
 let phase1Sql: string;
 let phase2Sql: string;
 let modelFreeSql: string;
+let localPrivacySql: string;
+let correctionRulesSql: string;
+let vehicleMaskingSql: string;
 
 async function insertId(sql: string, values: unknown[] = [], db = database): Promise<string> {
   const result = await db.query<{ id: string }>(`${sql} RETURNING id`, values);
@@ -71,10 +74,13 @@ async function graph() {
 }
 
 beforeAll(async () => {
-  [phase1Sql, phase2Sql, modelFreeSql] = await Promise.all([
+  [phase1Sql, phase2Sql, modelFreeSql, localPrivacySql, correctionRulesSql, vehicleMaskingSql] = await Promise.all([
     readFile(new URL('../../../supabase/migrations/0001_caredesk_phase1.sql', import.meta.url), 'utf8'),
     readFile(new URL('../../../supabase/migrations/0002_processing_actions.sql', import.meta.url), 'utf8'),
     readFile(new URL('../../../supabase/migrations/0003_model_free_processing.sql', import.meta.url), 'utf8'),
+    readFile(new URL('../../../supabase/migrations/0004_local_first_privacy.sql', import.meta.url), 'utf8'),
+    readFile(new URL('../../../supabase/migrations/0005_local_correction_rules.sql', import.meta.url), 'utf8'),
+    readFile(new URL('../../../supabase/migrations/0006_mask_vehicle_identifiers.sql', import.meta.url), 'utf8'),
   ]);
   database = new PGlite({ extensions: { vector } });
   await database.exec('CREATE ROLE anon; CREATE ROLE authenticated;');
@@ -82,11 +88,60 @@ beforeAll(async () => {
   await database.exec(`BEGIN;\n${phase1Sql}\nCOMMIT;`);
   await database.exec(`BEGIN;\n${phase2Sql}\nCOMMIT;`);
   await database.exec(`BEGIN;\n${modelFreeSql}\nCOMMIT;`);
+  await database.exec(`BEGIN;\n${localPrivacySql}\nCOMMIT;`);
+  await database.exec(`BEGIN;\n${correctionRulesSql}\nCOMMIT;`);
+  await database.exec(`BEGIN;\n${vehicleMaskingSql}\nCOMMIT;`);
 });
 beforeEach(async () => { await database.exec('TRUNCATE TABLE public.users CASCADE;'); });
 afterAll(async () => { await database?.close(); });
 
 describe('Phase 2 migrations on actual PostgreSQL', () => {
+  it('masks historical vehicle fields, evidence and handled alert text without dropping the human decision', async () => {
+    const previous = new PGlite({ extensions: { vector } });
+    try {
+      for (const migration of [phase1Sql, phase2Sql, modelFreeSql, localPrivacySql, correctionRulesSql]) {
+        await previous.exec(`BEGIN;\n${migration}\nCOMMIT;`);
+      }
+      const owner = await user(previous);
+      const selected = await source(owner, 'drive', previous);
+      const document = await item(owner, selected, 'drive', previous);
+      const extracted = await extraction(owner, document, 'rc', [], previous);
+      const fullPlate = 'TS09AB1234';
+      const evidence = [{ field: 'vehicle_reg', quote: `Vehicle registration: ${fullPlate}`, page: 1, line: 2 }];
+      await previous.query(`UPDATE extractions SET vehicle_reg=$2,summary=$3,evidence=$4::jsonb,
+        fields=$5::jsonb,manual_overrides=$6::jsonb WHERE id=$1`, [
+        extracted, fullPlate, `Registered vehicle ${fullPlate}`, JSON.stringify(evidence),
+        JSON.stringify({ doc_type: 'rc', vehicle_reg: fullPlate, summary: `Registered vehicle ${fullPlate}`, evidence, processing: { engine: 'local_rules' } }),
+        JSON.stringify({ vehicle_reg: fullPlate }),
+      ]);
+      await previous.query(`UPDATE items SET title=$2,email_excerpt=$3,status='done',content_version='v1',
+        processed_version='v1',queued_version='v1' WHERE id=$1`,
+      [document, `RC for ${fullPlate}`, `Your registered vehicle is ${fullPlate}.`]);
+      await previous.query('INSERT INTO chunks(item_id,content,idx,origin) VALUES($1,$2,0,\'source\')',
+        [document, `Vehicle registration: ${fullPlate}`]);
+      const handledAt = '2026-11-20T10:00:00Z';
+      const action = await insertId(`INSERT INTO action_items(user_id,kind,severity,title,detail,title_en,detail_en,
+        title_hi,detail_hi,suggested_next_step,suggested_next_step_hi,status,handled_at,dedupe_key,evidence_item_ids)
+        VALUES($1,'missing','warn',$2,$2,$2,$2,$2,$2,$2,$2,'handled',$3,$4,$5)`,
+      [owner, `Confirm motor cover for ${fullPlate}`, handledAt, `${owner}:missing:motor:${fullPlate}`, [document]], previous);
+
+      await previous.exec(`BEGIN;\n${vehicleMaskingSql}\nCOMMIT;`);
+
+      const rows = await previous.query<{ content: string }>(`
+        SELECT to_jsonb(e)::text AS content FROM extractions e
+        UNION ALL SELECT to_jsonb(c)::text FROM chunks c
+        UNION ALL SELECT to_jsonb(i)::text FROM items i
+        UNION ALL SELECT to_jsonb(a)::text FROM action_items a`);
+      expect(JSON.stringify(rows.rows)).not.toContain(fullPlate);
+      expect((await previous.query(`SELECT vehicle_reg,fields->>'vehicle_reg' AS field_value,
+        manual_overrides->>'vehicle_reg' AS correction_value FROM extractions WHERE id=$1`, [extracted])).rows)
+        .toEqual([{ vehicle_reg: '1234', field_value: '1234', correction_value: '1234' }]);
+      expect((await previous.query(`SELECT id,status,handled_at=$2::timestamptz AS decision_time_preserved,
+        evidence_item_ids FROM action_items WHERE id=$1`, [action, handledAt])).rows)
+        .toEqual([{ id: action, status: 'handled', decision_time_preserved: true, evidence_item_ids: [document] }]);
+    } finally { await previous.close(); }
+  });
+
   it('removes embeddings while preserving existing facts, human corrections, chunks and handled decisions', async () => {
     const previous = new PGlite({ extensions: { vector } });
     try {

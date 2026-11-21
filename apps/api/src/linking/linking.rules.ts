@@ -1,4 +1,4 @@
-import { formatIndianDate, type ExtractionOutput, type FamilyMember } from '@caredesk/shared';
+import { formatIndianDate, vehicleMatchIdentity, type ExtractionOutput, type FamilyMember } from '@caredesk/shared';
 import { transliterate } from 'transliteration';
 
 export interface LinkDocument {
@@ -68,18 +68,17 @@ function providerMatch(left: string | null, right: string | null): number {
     && long.slice(short.length).every((token) => token === 'allied') ? 0.94 : 0;
 }
 
-function registration(value: string | null): string | null {
-  return value?.replace(/[^A-Z0-9]/gi, '').toUpperCase() || null;
-}
-
 function samePerson(source: LinkDocument, policy: LinkDocument): boolean {
   return !!source.memberId && (source.memberId === policy.memberId || policy.coveredMemberIds.includes(source.memberId));
 }
 
 function hasContradiction(source: LinkDocument, policy: LinkDocument): boolean {
-  const aVehicle = registration(source.fields.vehicle_reg);
-  const bVehicle = registration(policy.fields.vehicle_reg);
+  const aVehicle = vehicleMatchIdentity(source.fields);
+  const bVehicle = vehicleMatchIdentity(policy.fields);
   if (aVehicle && bVehicle && aVehicle !== bVehicle) return true;
+  // Two visible suffixes are not evidence of the same vehicle. A legacy or
+  // incomplete record needs its full source reprocessed before auto-linking.
+  if (source.fields.vehicle_reg && policy.fields.vehicle_reg && (!aVehicle || !bVehicle)) return true;
   if (source.memberId && policy.memberId && !samePerson(source, policy)) return true;
   const aReference = source.fields.reference_last4?.toUpperCase();
   const bReference = policy.fields.reference_last4?.toUpperCase();

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { FamilyMember, ExtractionOutput } from '@caredesk/shared';
-import { formatIndianDate } from '@caredesk/shared';
+import { formatIndianDate, vehicleDisplayLast4, vehicleMatchIdentity } from '@caredesk/shared';
 import { sameRenewalCycle, type LinkDocument, type ProposedLink } from '../linking/linking.rules';
 import { maskSensitiveText } from '../common/privacy';
 
@@ -49,7 +49,6 @@ export function ageOn(dateOfBirth: string | null, today: string): number | null 
   if (!dateOfBirth || dateOfBirth > today) return null;
   return Number(today.slice(0, 4)) - Number(dateOfBirth.slice(0, 4)) - (today.slice(5) < dateOfBirth.slice(5) ? 1 : 0);
 }
-export function normalizedVehicle(value: string | null): string { return (value ?? '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
 function normalizedProvider(value: string | null): string { return (value ?? '').toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, ''); }
 export function trustedDocument(document: LinkDocument): boolean {
   return document.fields.confidence >= 0.7 && (document.status === undefined || document.status === 'done');
@@ -88,12 +87,20 @@ function digest(value: unknown): string { return createHash('sha256').update(JSO
 function newerPolicyExists(document: LinkDocument, documents: LinkDocument[], today: string): boolean {
   const fields = document.fields;
   if (!INSURANCE.has(fields.doc_type) || !fields.provider || !fields.reference_last4 || !fields.issue_date || !fields.expiry_date) return false;
-  return documents.some((other) => other.itemId !== document.itemId && currentCoverage(other, today)
-    && other.fields.doc_type === fields.doc_type && normalizedProvider(other.fields.provider) === normalizedProvider(fields.provider)
-    && other.fields.reference_last4 === fields.reference_last4 && Boolean(other.fields.issue_date && other.fields.issue_date > fields.issue_date!)
-    && Boolean(other.fields.expiry_date && other.fields.expiry_date > fields.expiry_date!)
-    && ((document.memberId !== null && other.memberId === document.memberId)
-      || (normalizedVehicle(fields.vehicle_reg) !== '' && normalizedVehicle(other.fields.vehicle_reg) === normalizedVehicle(fields.vehicle_reg))));
+  const vehicle = vehicleMatchIdentity(fields);
+  return documents.some((other) => {
+    const otherVehicle = vehicleMatchIdentity(other.fields);
+    const sameVehicle = vehicle !== null && vehicle === otherVehicle;
+    const vehiclePresent = Boolean(fields.vehicle_reg || fields.vehicle_match_key || other.fields.vehicle_reg || other.fields.vehicle_match_key);
+    // The same person can own several vehicles, including registrations that
+    // share the final four characters. Neither is a renewal of the other.
+    if (vehiclePresent && !sameVehicle) return false;
+    return other.itemId !== document.itemId && currentCoverage(other, today)
+      && other.fields.doc_type === fields.doc_type && normalizedProvider(other.fields.provider) === normalizedProvider(fields.provider)
+      && other.fields.reference_last4 === fields.reference_last4 && Boolean(other.fields.issue_date && other.fields.issue_date > fields.issue_date!)
+      && Boolean(other.fields.expiry_date && other.fields.expiry_date > fields.expiry_date!)
+      && ((document.memberId !== null && other.memberId === document.memberId) || sameVehicle);
+  });
 }
 function linkedReceipts(policyId: string, input: ActionRuleInput): LinkDocument[] {
   const ids = new Set(input.links.filter((link) => link.relation === 'receipt_for' && link.toItemId === policyId && link.score >= 0.7).map((link) => link.fromItemId));
@@ -186,8 +193,9 @@ export function generateActions(input: ActionRuleInput): ActionCandidate[] {
     }
     const vehicles = new Map<string, LinkDocument[]>();
     for (const document of documents) {
-      const registration = normalizedVehicle(document.fields.vehicle_reg);
+      const registration = vehicleMatchIdentity(document.fields);
       if (document.fields.doc_type !== 'rc' || !registration || !trustedDocument(document)
+        || !vehicleDisplayLast4(document.fields.vehicle_reg)
         || (document.fields.issue_date && document.fields.issue_date > input.today)) continue;
       const group = vehicles.get(registration) ?? [];
       group.push(document); vehicles.set(registration, group);
@@ -195,18 +203,22 @@ export function generateActions(input: ActionRuleInput): ActionCandidate[] {
     for (const [registration, registrations] of vehicles) {
       registrations.sort((a, b) => a.itemId.localeCompare(b.itemId));
       const first = registrations[0]!;
+      const last4 = vehicleDisplayLast4(first.fields.vehicle_reg)!;
       for (const type of ['motor_insurance', 'puc'] as const) {
-        const related = documents.filter((document) => document.fields.doc_type === type && normalizedVehicle(document.fields.vehicle_reg) === registration);
+        const related = documents.filter((document) => document.fields.doc_type === type && vehicleMatchIdentity(document.fields) === registration);
         if (related.some((document) => currentCoverage(document, input.today))) continue;
         const [label, labelHi] = labels[type]!;
         candidates.push(make({
           userId: input.userId, memberId: first.memberId, kind: 'missing', severity: 'critical', dueDate: null,
           evidenceItemIds: [...registrations.map((document) => document.itemId), ...related.map((document) => document.itemId)],
-          dedupeKey: `missing:${input.userId}:${type}:${registration}`,
+          dedupeKey: `missing:${input.userId}:${type}:${digest(registration)}`,
           templates: {
             en: { title: '{{vehicle}}: current {{document}} not found', detail: 'A registration certificate for {{vehicle}} was found, but no verified current {{document}} for that registration was found in the connected records.', suggestedNextStep: 'Check the vehicle records and add a valid {{document}} for {{vehicle}}.' },
             hi: { title: '{{vehicle}}: वर्तमान {{document}} नहीं मिला', detail: '{{vehicle}} का पंजीकरण प्रमाणपत्र मिला, लेकिन जुड़े रिकॉर्ड में इस पंजीकरण के लिए सत्यापित वर्तमान {{document}} नहीं मिला।', suggestedNextStep: 'वाहन के रिकॉर्ड जाँचें और {{vehicle}} के लिए वैध {{document}} जोड़ें।' },
-          }, facts: { en: { vehicle: registration, document: label }, hi: { vehicle: registration, document: labelHi } },
+          }, facts: {
+            en: { vehicle: `vehicle ending ${last4}`, document: label },
+            hi: { vehicle: `अंतिम चार अक्षर ${last4} वाला वाहन`, document: labelHi },
+          },
         }));
       }
     }

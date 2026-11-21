@@ -168,4 +168,36 @@ describe('document ownership and correction consistency', () => {
     await expect(service.correct('owner', 'item', { summary: 'Updated summary.' })).rejects.toMatchObject({ status: 409 });
     expect(persist).not.toHaveBeenCalled();
   });
+
+  it('keeps vehicle matching metadata internal and preserves it on unrelated form saves', async () => {
+    const { service, record, persist } = setup();
+    const matchKey = 'a'.repeat(64);
+    record.fields = { ...record.fields!, vehicle_reg: '1234', vehicle_match_key: matchKey };
+    record.manual_overrides = { vehicle_reg: '1234', vehicle_match_key: matchKey, provider: 'Corrected insurer' };
+    const before = await service.get('owner', 'item');
+    expect(before.extraction?.fields).not.toHaveProperty('vehicle_match_key');
+    expect(before.extraction?.manuallyCorrectedFields).not.toContain('vehicle_match_key');
+    await service.correct('owner', 'item', { vehicle_reg: '1234', summary: 'A reviewed motor policy.' });
+    expect(persist.mock.calls[0]?.[0].fields.vehicle_match_key).toBe(matchKey);
+    expect(persist.mock.calls[0]?.[0].manualOverrides).toMatchObject({ vehicle_reg: '1234', vehicle_match_key: matchKey, provider: 'Corrected insurer' });
+  });
+
+  it('accepts a full changed registration for server hashing and never an arbitrary new suffix', async () => {
+    const { service, record, persist } = setup();
+    record.fields = { ...record.fields!, vehicle_reg: '1234', vehicle_match_key: 'a'.repeat(64) };
+    record.manual_overrides = { vehicle_reg: '1234', vehicle_match_key: 'a'.repeat(64) };
+    await expect(service.correct('owner', 'item', { vehicle_reg: '5678' })).rejects.toMatchObject({ status: 400 });
+    expect(persist).not.toHaveBeenCalled();
+    await service.correct('owner', 'item', { vehicle_reg: 'MH02CD5678' });
+    expect(persist.mock.calls[0]?.[0].fields.vehicle_reg).toBe('MH02CD5678');
+    expect(persist.mock.calls[0]?.[0].fields.vehicle_match_key).toBeUndefined();
+    expect(persist.mock.calls[0]?.[0].manualOverrides).not.toHaveProperty('vehicle_match_key');
+  });
+
+  it('rejects a client-supplied vehicle fingerprint before loading or writing a document', async () => {
+    const { service, persist, query } = setup();
+    await expect(service.correct('owner', 'item', { vehicle_match_key: 'a'.repeat(64) })).rejects.toMatchObject({ status: 400 });
+    expect(persist).not.toHaveBeenCalled();
+    expect(query).not.toHaveBeenCalled();
+  });
 });

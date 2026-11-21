@@ -70,6 +70,23 @@ describe('cross-source policy linking', () => {
     expect(buildLinks([doc('policy', { vehicle_reg: 'KA 01 AB 1234' }), notice('notice', { vehicle_reg: 'MH02CD5678' })])).toEqual([]);
   });
 
+  it('uses private vehicle keys to distinguish identical visible registration suffixes', () => {
+    const first = doc('policy-a', { doc_type: 'motor_insurance', vehicle_reg: '1234', vehicle_match_key: 'a'.repeat(64) });
+    const second = doc('policy-b', { doc_type: 'motor_insurance', vehicle_reg: '1234', vehicle_match_key: 'b'.repeat(64) });
+    const renewal = notice('notice-b', { vehicle_reg: '1234', vehicle_match_key: 'b'.repeat(64) });
+    expect(buildLinks([first, renewal])).toEqual([]);
+    const links = buildLinks([first, second, renewal]);
+    expect(links).toEqual([expect.objectContaining({ fromItemId: 'notice-b', toItemId: 'policy-b' })]);
+    expect(JSON.stringify(links)).not.toContain('b'.repeat(64));
+  });
+
+  it('never treats registration suffixes alone as a vehicle match', () => {
+    const policy = doc('policy', { doc_type: 'motor_insurance', vehicle_reg: '1234' });
+    expect(buildLinks([policy, notice('notice', { vehicle_reg: '1234' })])).toEqual([]);
+    expect(buildLinks([policy, notice('notice', { vehicle_reg: '1234', vehicle_match_key: 'a'.repeat(64) })])).toEqual([]);
+    expect(buildLinks([doc('policy', { vehicle_reg: 'KA01AB1234' }), notice('notice', { vehicle_reg: 'MH02CD1234' })])).toEqual([]);
+  });
+
   it('allows a matched covered person on a family floater', () => {
     expect(buildLinks([doc('policy', {}, { coveredMemberIds: ['dad', 'mom'] }), notice('notice', {}, { memberId: 'mom' })])).toHaveLength(1);
   });

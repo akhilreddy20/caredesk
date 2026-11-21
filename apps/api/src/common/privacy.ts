@@ -1,6 +1,11 @@
+import { normalizeVehicleRegistration, vehicleDisplayLast4 } from '@caredesk/shared';
+
 const aadhaarPattern = /(?<!\p{Nd})\p{Nd}{4}[\s_\p{Pd}]*\p{Nd}{4}[\s_\p{Pd}]*\p{Nd}{4}(?!\p{Nd})/gu;
 const panWithLabelPattern = /((?<![\p{L}\p{N}])PAN[\s_:=-]*)([a-z]{5}\p{Nd}{4}[a-z])(?![\p{L}\p{N}])/giu;
 const panPattern = /(?<![\p{L}\p{N}])[a-z]{5}\p{Nd}{4}[a-z](?![\p{L}\p{N}])/giu;
+// A recognized state/UT prefix avoids interpreting ordinary dates such as
+// "on 12 Nov 2026" as registrations. Include historical prefixes in old RCs.
+const vehicleRegistrationPattern = /(?<![\p{L}\p{M}\p{N}])(?:\p{Nd}{2}[\s_\p{Pd}]*BH[\s_\p{Pd}]*\p{Nd}{4}[\s_\p{Pd}]*[a-z]{1,2}|(?:AN|AP|AR|AS|BR|CG|CH|DD|DL|DN|GA|GJ|HP|HR|JH|JK|KA|KL|LA|LD|MH|ML|MN|MP|MZ|NL|OD|OR|PB|PY|RJ|SK|TG|TN|TR|TS|UA|UK|UP|WB)[\s_\p{Pd}]*\p{Nd}{1,2}[\s_\p{Pd}]*[a-z]{1,3}[\s_\p{Pd}]*\p{Nd}{1,4})(?![\p{L}\p{M}\p{N}])/giu;
 
 // Only an immediately labelled identifier is treated as a policy number.
 // Numeric segments may be separated by alphabetic segments (12/AB/004321).
@@ -27,6 +32,8 @@ export function redactSensitiveText(value: string): string {
     // must not be masked separately and leave the rest of a policy exposed.
     .replace(explicitPolicyPattern, maskPolicy)
     .replace(policyPattern, maskPolicy)
+    .replace(vehicleRegistrationPattern, (match) => normalizeVehicleRegistration(match.replace(/_/g, ''))
+      ? `••••${vehicleDisplayLast4(match)}` : match)
     .replace(aadhaarPattern, (match) => `•••• •••• ${lastFour(match.replace(/[^\p{Nd}]/gu, ''))}`)
     .replace(panWithLabelPattern, (_match: string, prefix: string, identifier: string) => `${prefix}••••••${lastFour(identifier)}`)
     .replace(panPattern, (match) => `••••••${lastFour(match)}`);

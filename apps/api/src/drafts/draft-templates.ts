@@ -1,4 +1,4 @@
-import { formatIndianDate, formatINR, type ExtractionOutput } from '@caredesk/shared';
+import { formatIndianDate, formatINR, vehicleDisplayLast4, type ExtractionOutput } from '@caredesk/shared';
 
 export const DRAFT_KINDS = ['renewal_email', 'checklist', 'parent_message'] as const;
 export type DraftKind = typeof DRAFT_KINDS[number];
@@ -39,7 +39,8 @@ export function renderDraft(fields: ExtractionOutput, kind: DraftKind, language:
       `दर्ज राशि: ${amount}`, `भुगतान की अंतिम तारीख: ${due}`, `समाप्ति तारीख: ${expiry}`]
     : [`Document: ${label}`, `Name: ${person}`, `Provider: ${provider}`, `Reference: ${reference}`,
       `Recorded amount: ${amount}`, `Payment due date: ${due}`, `Expiry date: ${expiry}`];
-  if (fields.vehicle_reg) details.push(hi ? `वाहन पंजीकरण: ${fields.vehicle_reg}` : `Vehicle registration: ${fields.vehicle_reg}`);
+  const vehicleSuffix = vehicleDisplayLast4(fields.vehicle_reg);
+  if (vehicleSuffix) details.push(hi ? `वाहन पंजीकरण के अंतिम चार अक्षर: ${vehicleSuffix}` : `Vehicle registration ending: ${vehicleSuffix}`);
   const missingFields = (['person_name', 'provider', 'reference_last4', 'amount', 'due_date', 'expiry_date'] as const)
     .filter((key) => fields[key] === null);
   let subject: string | null = null;
@@ -59,7 +60,7 @@ export function renderDraft(fields: ExtractionOutput, kind: DraftKind, language:
       : `Hi ${person}, I am checking our paperwork. The connected ${label} contains:\n\n${details.join('\n')}\n\nPlease let me know if you have a newer document or receipt. We will verify the original details before making a payment or arranging renewal.`;
   }
   return { kind, language, subject, text, missingFields,
-    protectedValues: [...new Set([person, provider, reference, amount, due, expiry, label, fields.vehicle_reg ?? ''].filter(Boolean))] };
+    protectedValues: [...new Set([person, provider, reference, amount, due, expiry, label, vehicleSuffix ?? ''].filter(Boolean))] };
 }
 
 /** Wording polish cannot add/remove numeric facts, URLs, or email destinations. */

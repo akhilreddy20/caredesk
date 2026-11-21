@@ -249,8 +249,8 @@ function ReviewForm({ record, family, onSaved }: {
           <Field id="review-due" label={t("Payment due date", "भुगतान की अंतिम तारीख")}>
             <input id="review-due" value={draft.dueDate} onChange={(event) => update("dueDate", event.target.value)} placeholder="DD/MM/YYYY" maxLength={10} inputMode="numeric" />
           </Field>
-          <Field id="review-vehicle" label={t("Vehicle registration", "वाहन पंजीकरण नंबर")}>
-            <input id="review-vehicle" value={draft.vehicleReg} onChange={(event) => update("vehicleReg", event.target.value.toUpperCase())} maxLength={24} placeholder="TS09AB1234" />
+          <Field id="review-vehicle" label={t("Vehicle registration", "वाहन पंजीकरण नंबर")} hint={t("Saved records show only the last four characters. To correct the vehicle, enter its complete registration from the original; only the suffix and a private matching fingerprint are retained.", "सहेजे गए रिकॉर्ड में केवल अंतिम चार अक्षर दिखते हैं। वाहन बदलने के लिए मूल दस्तावेज़ से पूरा पंजीकरण नंबर लिखें; केवल अंतिम चार अक्षर और मिलान के लिए निजी पहचान-चिह्न सहेजे जाते हैं।")}>
+            <input id="review-vehicle" value={draft.vehicleReg} onChange={(event) => update("vehicleReg", event.target.value.toUpperCase())} aria-describedby="review-vehicle-hint" maxLength={24} placeholder="TS09AB1234" />
           </Field>
           <Field id="review-amount" label={t("Amount payable / paid", "देय / भुगतान की गई राशि")} hint={t("For example ₹18,420 or 1.5 lakh. Use the premium or bill amount, not the insurance cover limit.", "उदाहरण: ₹18,420 या 1.5 लाख। प्रीमियम या बिल की राशि भरें, बीमा कवर की सीमा नहीं।")}>
             <input id="review-amount" value={draft.amount} onChange={(event) => update("amount", event.target.value)} maxLength={80} aria-describedby="review-amount-hint" placeholder="₹18,420" />

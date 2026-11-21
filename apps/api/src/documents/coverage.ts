@@ -1,4 +1,4 @@
-import { DOC_TYPES, EXPIRING_DOC_TYPES, type DocType, type ExtractionOutput, type FamilyMember, type ItemStatus } from '@caredesk/shared';
+import { DOC_TYPES, EXPIRING_DOC_TYPES, vehicleDisplayLast4, vehicleMatchIdentity, type DocType, type ExtractionOutput, type FamilyMember, type ItemStatus } from '@caredesk/shared';
 
 export type CoverageStatus = 'active' | 'expired' | 'review' | 'missing';
 export interface OverviewDocument {
@@ -45,10 +45,6 @@ function ageAtLeast40(dateOfBirth: string | null, today: string): boolean {
   return anniversary <= today;
 }
 
-function registration(value: string | null): string | null {
-  return value?.replace(/[^A-Z0-9]/gi, '').toUpperCase() || null;
-}
-
 function vehicleGroupStatus(values: CoverageStatus[]): CoverageStatus {
   // A policy for one registration never hides a gap for another family vehicle.
   if (values.includes('missing')) return 'missing';
@@ -60,12 +56,17 @@ function vehicleGroupStatus(values: CoverageStatus[]): CoverageStatus {
 export function buildFamilyOverview(member: FamilyMember, input: OverviewDocument[], today = indiaDate(), incomplete = false) {
   const docs = input.filter((doc) => doc.memberId === member.id || doc.coveredMemberIds.includes(member.id))
     .sort((left, right) => left.id.localeCompare(right.id));
-  const vehicles = [...new Set(docs.filter((doc) => doc.fields.doc_type === 'rc' && doc.current && doc.status === 'done' && doc.fields.confidence >= 0.7)
-    .map((doc) => registration(doc.fields.vehicle_reg)).filter((value): value is string => !!value))].sort();
-  const vehicleCoverage = vehicles.map((vehicleReg) => ({
+  const vehicles = new Map<string, string>();
+  for (const doc of docs) {
+    if (doc.fields.doc_type !== 'rc' || !doc.current || doc.status !== 'done' || doc.fields.confidence < 0.7) continue;
+    const identity = vehicleMatchIdentity(doc.fields);
+    const last4 = vehicleDisplayLast4(doc.fields.vehicle_reg);
+    if (identity && last4) vehicles.set(identity, last4);
+  }
+  const vehicleCoverage = [...vehicles.entries()].sort(([left], [right]) => left.localeCompare(right)).map(([identity, vehicleReg]) => ({
     vehicleReg,
-    motorInsurance: coverage(docs.filter((doc) => doc.fields.doc_type === 'motor_insurance' && registration(doc.fields.vehicle_reg) === vehicleReg), today, incomplete),
-    puc: coverage(docs.filter((doc) => doc.fields.doc_type === 'puc' && registration(doc.fields.vehicle_reg) === vehicleReg), today, incomplete),
+    motorInsurance: coverage(docs.filter((doc) => doc.fields.doc_type === 'motor_insurance' && vehicleMatchIdentity(doc.fields) === identity), today, incomplete),
+    puc: coverage(docs.filter((doc) => doc.fields.doc_type === 'puc' && vehicleMatchIdentity(doc.fields) === identity), today, incomplete),
   }));
   return {
     member, asOf: today, vehicleCoverage, coverageComplete: !incomplete,
@@ -73,7 +74,7 @@ export function buildFamilyOverview(member: FamilyMember, input: OverviewDocumen
     groups: DOC_TYPES.map((docType: DocType) => {
       const group = docs.filter((doc) => doc.fields.doc_type === docType);
       const required = docType === 'health_insurance' ? ageAtLeast40(member.dateOfBirth, today)
-        : (docType === 'motor_insurance' || docType === 'puc') && vehicles.length > 0;
+        : (docType === 'motor_insurance' || docType === 'puc') && vehicles.size > 0;
       let coverageStatus = coverage(group, today, incomplete);
       if (vehicleCoverage.length && docType === 'motor_insurance') coverageStatus = vehicleGroupStatus(vehicleCoverage.map((vehicle) => vehicle.motorInsurance));
       if (vehicleCoverage.length && docType === 'puc') coverageStatus = vehicleGroupStatus(vehicleCoverage.map((vehicle) => vehicle.puc));

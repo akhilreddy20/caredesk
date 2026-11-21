@@ -22,6 +22,7 @@ import {
   useGetFamilyQuery,
   useGetItemsQuery,
   useGetSourcesQuery,
+  useSyncDocumentsMutation,
   useSyncSourceMutation,
 } from "../api";
 import {
@@ -77,11 +78,14 @@ export function SourcesPage() {
   const [filter, setFilter] = useState<SourceType | "all">("all");
   const [page, setPage] = useState(1);
   const pageSize = 20;
-  const inventory = useGetItemsQuery({
-    ...(filter === "all" ? {} : { sourceType: filter }),
-    page,
-    pageSize,
-  });
+  const inventory = useGetItemsQuery(
+    {
+      ...(filter === "all" ? {} : { sourceType: filter }),
+      page,
+      pageSize,
+    },
+    { pollingInterval: 5000, skipPollingIfUnfocused: true },
+  );
   const driveCount = useGetItemsQuery({
     sourceType: "drive",
     page: 1,
@@ -93,6 +97,7 @@ export function SourcesPage() {
     pageSize: 1,
   });
   const [sync] = useSyncSourceMutation();
+  const [processDocuments, processState] = useSyncDocumentsMutation();
   const [busySource, setBusySource] = useState<string>();
   const [allBusy, setAllBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -100,7 +105,25 @@ export function SourcesPage() {
   const [continuations, setContinuations] = useState<
     Record<string, string | null | undefined>
   >({});
-  const busy = allBusy || Boolean(busySource);
+  const busy = allBusy || Boolean(busySource) || processState.isLoading;
+
+  const syncAndProcess = async () => {
+    setError(undefined);
+    setNotice(undefined);
+    try {
+      const result = await processDocuments().unwrap();
+      setPage(1);
+      setNotice(
+        t(
+          `${result.enqueued} records queued for processing; ${result.unchanged} were already up to date. Statuses refresh automatically.`,
+          `${result.enqueued} रिकॉर्ड प्रक्रिया के लिए भेजे गए; ${result.unchanged} पहले से अपडेट थे। स्थिति अपने आप रीफ़्रेश होगी।`,
+        ),
+      );
+      if (result.errors.length) setError(result.errors.map((entry) => entry.reason).join(" "));
+    } catch (failure) {
+      setError(errorMessage(failure));
+    }
+  };
 
   useEffect(() => {
     const connectedSources = sources.data;
@@ -234,15 +257,25 @@ export function SourcesPage() {
             )}
           </p>
         </div>
-        <Button
-          variant="secondary"
-          onClick={() => void refreshAll()}
-          busy={allBusy}
-          disabled={busy || !sources.data?.length}
-        >
-          <RefreshCw size={16} />
-          {t("Refresh sources", "स्रोत रीफ़्रेश करें")}
-        </Button>
+        <div className="sources-heading-actions">
+          <Button
+            variant="secondary"
+            onClick={() => void refreshAll()}
+            busy={allBusy}
+            disabled={busy || !sources.data?.length}
+          >
+            <RefreshCw size={16} />
+            {t("Refresh preview", "झलक रीफ़्रेश करें")}
+          </Button>
+          <Button
+            onClick={() => void syncAndProcess()}
+            busy={processState.isLoading}
+            disabled={busy || !sources.data?.length}
+          >
+            <FileText size={16} />
+            {t("Sync and process", "सिंक और प्रोसेस करें")}
+          </Button>
+        </div>
       </div>
       {error && (
         <Notice onDismiss={() => setError(undefined)}>
@@ -257,6 +290,13 @@ export function SourcesPage() {
           {notice}
         </Notice>
       )}
+
+      <Notice tone="info">
+        {t(
+          "CareDesk reads text using fixed rules. Scans, photos and unclear fields need your review. Your document content is not sent to AI services.",
+          "CareDesk तय नियमों से टेक्स्ट पढ़ता है। स्कैन, फ़ोटो और अस्पष्ट जानकारी की समीक्षा आपको करनी होगी। दस्तावेज़ों की सामग्री AI सेवाओं को नहीं भेजी जाती।",
+        )}
+      </Notice>
 
       <div className="workspace-summary">
         <div className="summary-family">
@@ -535,7 +575,7 @@ export function SourcesPage() {
               className="inventory-table-wrap"
               aria-busy={inventory.isFetching}
             >
-              <table className="inventory-table">
+              <table className="inventory-table inventory-table-review">
                 <thead>
                   <tr>
                     <th>{t("DOCUMENT / EMAIL", "दस्तावेज़ / ईमेल")}</th>
@@ -544,7 +584,7 @@ export function SourcesPage() {
                     <th>{t("STATUS", "स्थिति")}</th>
                     <th>
                       <span className="sr-only">
-                        {t("Open original", "मूल खोलें")}
+                        {t("Review or open original", "समीक्षा करें या मूल खोलें")}
                       </span>
                     </th>
                   </tr>
@@ -585,8 +625,19 @@ export function SourcesPage() {
                           <span />
                           {statusLabel(item.status)}
                         </span>
+                        {item.failureReason && (
+                          <small className="item-failure-reason">{item.failureReason}</small>
+                        )}
                       </td>
                       <td>
+                        <div className="item-row-actions">
+                          <Link
+                            className="text-button"
+                            to={`/documents/${encodeURIComponent(item.id)}`}
+                            aria-label={t(`Review ${item.title}`, `${item.title} की समीक्षा करें`)}
+                          >
+                            {t("Review", "समीक्षा")}
+                          </Link>
                         {safeExternalLink(item.externalLink) && (
                           <a
                             className="icon-button open-original"
@@ -602,6 +653,7 @@ export function SourcesPage() {
                             <ExternalIcon />
                           </a>
                         )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -645,8 +697,8 @@ export function SourcesPage() {
         <ShieldCheck size={16} />
         <p>
           {t(
-            "This preview stores metadata only. Original files and full email bodies are not stored. Records remain pending until document processing is enabled.",
-            "इस झलक में केवल मेटाडेटा सहेजा जाता है। मूल फ़ाइलें और पूरे ईमेल CareDesk में नहीं रखे जाते। दस्तावेज़ प्रोसेसिंग शुरू होने तक रिकॉर्ड लंबित रहेंगे।",
+            "CareDesk keeps document fields and short, masked text excerpts. Original files and full email bodies are not stored. Open Review to check or complete a record.",
+            "CareDesk दस्तावेज़ की जानकारी और संवेदनशील नंबर छिपाकर छोटे टेक्स्ट अंश सहेजता है। मूल फ़ाइलें और पूरे ईमेल नहीं रखे जाते। रिकॉर्ड जाँचने या पूरा करने के लिए समीक्षा खोलें।",
           )}
         </p>
       </div>

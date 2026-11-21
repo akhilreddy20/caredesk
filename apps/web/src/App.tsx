@@ -34,6 +34,7 @@ import { clearSourcePages, errorMessage, isUnauthorized } from "./lib";
 import { LoginPage } from "./pages/LoginPage";
 import { OnboardingPage } from "./pages/OnboardingPage";
 import { SourcesPage } from "./pages/SourcesPage";
+import { DocumentReviewPage } from "./pages/DocumentReviewPage";
 import { store } from "./store";
 
 function HomeRedirect() {
@@ -272,6 +273,7 @@ export function App() {
             <Route path="/" element={<HomeRedirect />} />
             <Route path="/onboarding" element={<OnboardingPage />} />
             <Route path="/sources" element={<SourcesPage />} />
+            <Route path="/documents/:id" element={<DocumentReviewPage />} />
             <Route
               path="*"
               element={

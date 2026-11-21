@@ -1,12 +1,14 @@
 import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
 import { API_BASE_URL } from "./config";
 import type {
+  ExtractionOutput,
   FamilyMember,
   FolderListResponse,
   GmailLabel,
   GmailPreviewResponse,
   GmailSourceDto,
   ItemsResponse,
+  ItemStatus,
   SelectFolderDto,
   Source,
   SourceType,
@@ -15,6 +17,52 @@ import type {
   UpsertMemberInput,
   User,
 } from "@caredesk/shared";
+
+export interface FullSyncResult {
+  discovered: number;
+  enqueued: number;
+  unchanged: number;
+  jobs: { itemId: string; jobId: string }[];
+  errors: { sourceId?: string; itemId?: string; reason: string }[];
+}
+
+export interface DocumentRecord {
+  id: string;
+  correctionVersion: number;
+  current: boolean;
+  item: {
+    id: string;
+    title: string;
+    mimeType: string;
+    sourceType: SourceType;
+    externalLink: string;
+    status: ItemStatus;
+    modifiedAt: string | null;
+    createdAt: string;
+    processedAt: string | null;
+    inScope: boolean;
+    reviewReasons: string[];
+    failureReason: string | null;
+  };
+  extraction: {
+    id: string;
+    fields: ExtractionOutput;
+    memberId: string | null;
+    coveredMemberIds: string[];
+    assignmentScore: number | null;
+    assignmentReason: string | null;
+    manuallyCorrectedFields: string[];
+    updatedAt: string | null;
+  } | null;
+  links: {
+    id: string;
+    relation: "renewal_notice_for" | "receipt_for" | "report_for" | "duplicate_of";
+    reason: string;
+    source: { itemId: string; title: string; externalLink: string | null } | null;
+  }[];
+}
+
+export type DocumentFieldsPatch = Partial<ExtractionOutput> & { reviewed?: boolean };
 
 function csrfToken(): string | undefined {
   const value = document.cookie
@@ -43,7 +91,7 @@ export const careDeskApi = createApi({
       return headers;
     },
   }),
-  tagTypes: ["Me", "Family", "Sources", "Items"],
+  tagTypes: ["Me", "Family", "Sources", "Items", "Documents"],
   endpoints: (builder) => ({
     getMe: builder.query<User, void>({
       query: () => "/users/me",
@@ -115,6 +163,29 @@ export const careDeskApi = createApi({
       query: (params) => ({ url: "/items", params }),
       providesTags: ["Items"],
     }),
+    syncDocuments: builder.mutation<FullSyncResult, void>({
+      query: () => ({ url: "/sync", method: "POST" }),
+      invalidatesTags: ["Sources", "Items", "Documents"],
+    }),
+    getDocument: builder.query<DocumentRecord, string>({
+      query: (id) => `/documents/${encodeURIComponent(id)}`,
+      providesTags: (_result, _error, id) => [{ type: "Documents", id }],
+    }),
+    updateDocument: builder.mutation<
+      DocumentRecord,
+      { id: string; correctionVersion: number; fields: DocumentFieldsPatch }
+    >({
+      query: ({ id, correctionVersion, fields }) => ({
+        url: `/documents/${encodeURIComponent(id)}/fields`,
+        method: "PATCH",
+        headers: { "If-Match": `"${correctionVersion}"` },
+        body: fields,
+      }),
+      invalidatesTags: (result, _error, { id }) => result ? [
+        { type: "Documents", id },
+        "Items",
+      ] : [],
+    }),
   }),
 });
 
@@ -135,4 +206,7 @@ export const {
   useGetSourcesQuery,
   useSyncSourceMutation,
   useGetItemsQuery,
+  useSyncDocumentsMutation,
+  useGetDocumentQuery,
+  useUpdateDocumentMutation,
 } = careDeskApi;

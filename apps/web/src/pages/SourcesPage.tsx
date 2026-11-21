@@ -293,9 +293,10 @@ export function SourcesPage() {
 
       <Notice tone="info">
         {t(
-          "CareDesk reads text using fixed rules. Scans, photos and unclear fields need your review. Your document content is not sent to AI services.",
-          "CareDesk तय नियमों से टेक्स्ट पढ़ता है। स्कैन, फ़ोटो और अस्पष्ट जानकारी की समीक्षा आपको करनी होगी। दस्तावेज़ों की सामग्री AI सेवाओं को नहीं भेजी जाती।",
+          "CareDesk uses your configured privacy mode. Local OCR can read scans; unclear fields need review. External AI is off by default and needs separate approval for each document.",
+          "CareDesk आपके चुने गोपनीयता मोड में काम करता है। स्थानीय OCR स्कैन पढ़ सकता है; अस्पष्ट जानकारी की समीक्षा ज़रूरी है। बाहरी AI डिफ़ॉल्ट रूप से बंद है और हर दस्तावेज़ की अलग अनुमति चाहिए।",
         )}
+        {" "}<Link className="text-button" to="/settings">{t("Privacy settings", "गोपनीयता सेटिंग्स")}</Link>
       </Notice>
 
       <div className="workspace-summary">

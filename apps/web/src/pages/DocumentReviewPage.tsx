@@ -21,6 +21,7 @@ import {
 import { Button, ExternalIcon, Loading, Notice } from "../components";
 import { useLanguage } from "../i18n";
 import { dateToInput, errorMessage, formatDate, safeExternalLink, splitAliases } from "../lib";
+import { DocumentPrivacyTools } from "../document-privacy-tools";
 
 const DOC_LABELS: Record<DocType, readonly [string, string]> = {
   health_insurance: ["Health insurance", "स्वास्थ्य बीमा"],
@@ -271,7 +272,7 @@ function ReviewForm({ record, family, onSaved }: {
 function reviewReason(reason: string, t: (en: string, hi: string) => string): string {
   const known: Record<string, readonly [string, string]> = {
     manual_entry_required: ["Open the original and enter its details manually.", "मूल दस्तावेज़ खोलकर जानकारी हाथ से भरें।"],
-    low_confidence: ["The text rules could not identify enough reliable fields.", "टेक्स्ट के नियमों से पर्याप्त स्पष्ट जानकारी नहीं मिली।"],
+    low_confidence: ["The available text did not establish enough reliable fields.", "उपलब्ध टेक्स्ट से पर्याप्त स्पष्ट जानकारी नहीं मिली।"],
     missing_expiry_date: ["An expiry date has not been verified.", "समाप्ति तारीख की पुष्टि नहीं हुई है।"],
     date_order_conflict: ["The expiry date is before the issue date.", "समाप्ति तारीख जारी करने की तारीख से पहले है।"],
     person_unmatched: ["A family member could not be matched confidently.", "परिवार के सदस्य से नाम का स्पष्ट मिलान नहीं हुआ।"],
@@ -279,6 +280,9 @@ function reviewReason(reason: string, t: (en: string, hi: string) => string): st
     input_truncated: ["Only part of a long document could be read.", "लंबे दस्तावेज़ का केवल कुछ हिस्सा पढ़ा गया।"],
     extraction_validation_failed: ["The stored record needs its fields checked again.", "सहेजे गए रिकॉर्ड की जानकारी फिर से जाँचनी होगी।"],
     document_read_warning: ["Some document text may be incomplete.", "दस्तावेज़ का कुछ टेक्स्ट अधूरा हो सकता है।"],
+    external_ai_approval_required: ["External processing needs an explicit, one-time approval for this document.", "बाहरी प्रक्रिया के लिए इस दस्तावेज़ की अलग, एक बार की अनुमति ज़रूरी है।"],
+    ocr_unavailable: ["Local OCR is unavailable. Open the source and enter missing fields.", "स्थानीय OCR उपलब्ध नहीं है। स्रोत खोलकर अधूरी जानकारी भरें।"],
+    local_model_unavailable: ["The configured local model is unavailable. Review the record or retry locally.", "चुना हुआ स्थानीय मॉडल उपलब्ध नहीं है। रिकॉर्ड की जाँच करें या स्थानीय प्रक्रिया फिर चलाएँ।"],
   };
   const label = known[reason];
   return label ? t(...label) : reason.replaceAll("_", " ");
@@ -287,7 +291,7 @@ function reviewReason(reason: string, t: (en: string, hi: string) => string): st
 export function DocumentReviewPage() {
   const { id = "" } = useParams<{ id: string }>();
   const { t } = useLanguage();
-  const document = useGetDocumentQuery(id, { skip: !id, refetchOnMountOrArgChange: true });
+  const document = useGetDocumentQuery(id, { skip: !id, refetchOnMountOrArgChange: true, pollingInterval: 5000, skipPollingIfUnfocused: true });
   const family = useGetFamilyQuery();
   const [saved, setSaved] = useState<DocumentRecord>();
   const record = document.currentData;
@@ -314,7 +318,8 @@ export function DocumentReviewPage() {
       </Notice>}
       <div className="review-layout">
         <div className="review-main">
-          <ReviewForm key={`${record.id}:${record.correctionVersion}`} record={record} family={family.data ?? []} onSaved={(result) => setSaved(result)} />
+          <ReviewForm key={`${record.id}:${record.correctionVersion}:${record.extraction?.updatedAt ?? "none"}`} record={record} family={family.data ?? []} onSaved={(result) => setSaved(result)} />
+          <DocumentPrivacyTools key={record.id} record={record} />
         </div>
         <aside className="review-sidebar">
           <section className="review-card">
@@ -356,7 +361,7 @@ export function DocumentReviewPage() {
               <small>{link.reason}</small>
             </li>)}</ul>
           </section>}
-          <div className="review-privacy"><ShieldCheck size={17} /><p>{t("No AI services receive these details. CareDesk stores fields and short excerpts, not the original file.", "यह जानकारी AI सेवाओं को नहीं भेजी जाती। CareDesk जानकारी और छोटे अंश सहेजता है, मूल फ़ाइल नहीं।")}</p></div>
+          <div className="review-privacy"><ShieldCheck size={17} /><p>{t("CareDesk retains fields and short excerpts, not the original file. External AI is off by default and requires account consent plus document approval.", "CareDesk जानकारी और छोटे अंश रखता है, मूल फ़ाइल नहीं। बाहरी AI डिफ़ॉल्ट रूप से बंद है; खाते और दस्तावेज़ की अलग अनुमति ज़रूरी है।")}</p></div>
         </aside>
       </div>
       <div className="review-bottom-note"><Check size={16} /><span>{t("Only verified facts should drive a reminder.", "रिमाइंडर केवल पुष्टि की गई जानकारी पर आधारित होना चाहिए।")}</span></div>

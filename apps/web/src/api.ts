@@ -16,7 +16,27 @@ import type {
   UpdateUserDto,
   UpsertMemberInput,
   User,
+  PrivacySettings,
+  DocumentAiStatus,
+  ExternalAiApproval,
+  AiAuditEntry,
 } from "@caredesk/shared";
+
+export type PrivacySettingsPatch = Pick<PrivacySettings, "localOnly" | "allowExternalAi" | "senderAllowlist">;
+export type DraftKind = "renewal_email" | "checklist" | "parent_message";
+export type DraftLanguage = "en" | "hi";
+export interface DocumentDraft {
+  kind: DraftKind;
+  language: DraftLanguage;
+  subject: string | null;
+  text: string;
+  sourceItemIds: string[];
+  generation: "template" | "polished";
+  reviewRequired: boolean;
+  missingFields: string[];
+  contentVersion: string;
+  correctionVersion: number;
+}
 
 export interface FullSyncResult {
   discovered: number;
@@ -28,6 +48,7 @@ export interface FullSyncResult {
 
 export interface DocumentRecord {
   id: string;
+  contentVersion: string;
   correctionVersion: number;
   current: boolean;
   item: {
@@ -91,11 +112,53 @@ export const careDeskApi = createApi({
       return headers;
     },
   }),
-  tagTypes: ["Me", "Family", "Sources", "Items", "Documents"],
+  tagTypes: ["Me", "Family", "Sources", "Items", "Documents", "Privacy", "Approvals", "Audit", "Drafts"],
   endpoints: (builder) => ({
     getMe: builder.query<User, void>({
       query: () => "/users/me",
       providesTags: ["Me"],
+    }),
+    getPrivacySettings: builder.query<PrivacySettings, void>({
+      query: () => "/privacy/settings",
+      providesTags: ["Privacy"],
+    }),
+    updatePrivacySettings: builder.mutation<PrivacySettings, Partial<PrivacySettingsPatch>>({
+      query: (body) => ({ url: "/privacy/settings", method: "PATCH", body }),
+      invalidatesTags: ["Privacy", "Approvals"],
+    }),
+    getDocumentAiStatus: builder.query<DocumentAiStatus, string>({
+      query: (id) => `/privacy/documents/${encodeURIComponent(id)}`,
+      providesTags: (_result, _error, id) => [{ type: "Approvals", id }],
+    }),
+    createAiApproval: builder.mutation<ExternalAiApproval, {
+      itemId: string; purpose: "extraction" | "draft_polish"; contentVersion: string; correctionVersion: number;
+    }>({
+      query: (body) => ({ url: "/privacy/approvals", method: "POST", body }),
+      invalidatesTags: (_result, _error, body) => [{ type: "Approvals", id: body.itemId }],
+    }),
+    revokeAiApproval: builder.mutation<void, { id: string; itemId: string }>({
+      query: ({ id }) => ({ url: `/privacy/approvals/${encodeURIComponent(id)}`, method: "DELETE" }),
+      invalidatesTags: (_result, _error, { itemId }) => [{ type: "Approvals", id: itemId }],
+    }),
+    getAiAudit: builder.query<{ entries: AiAuditEntry[] }, void>({
+      query: () => "/privacy/audit",
+      providesTags: ["Audit"],
+    }),
+    reprocessDocument: builder.mutation<{ itemId: string; jobId: string; status: "pending" }, {
+      id: string; contentVersion: string; correctionVersion: number;
+    }>({
+      query: ({ id, ...body }) => ({ url: `/documents/${encodeURIComponent(id)}/reprocess`, method: "POST", body }),
+      invalidatesTags: (_result, _error, { id }) => ["Items", "Audit", { type: "Documents", id }, { type: "Approvals", id }, { type: "Drafts", id }],
+    }),
+    getDocumentDraft: builder.query<DocumentDraft, { id: string; kind: DraftKind; language: DraftLanguage }>({
+      query: ({ id, ...params }) => ({ url: `/documents/${encodeURIComponent(id)}/drafts`, params }),
+      providesTags: (_result, _error, { id }) => [{ type: "Drafts", id }],
+    }),
+    polishDocumentDraft: builder.mutation<DocumentDraft, {
+      id: string; kind: DraftKind; language: DraftLanguage; contentVersion: string; correctionVersion: number;
+    }>({
+      query: ({ id, ...body }) => ({ url: `/documents/${encodeURIComponent(id)}/drafts/polish`, method: "POST", body }),
+      invalidatesTags: (_result, _error, { id }) => ["Audit", { type: "Approvals", id }],
     }),
     updateMe: builder.mutation<User, UpdateUserDto>({
       query: (body) => ({ url: "/users/me", method: "PATCH", body }),
@@ -165,7 +228,7 @@ export const careDeskApi = createApi({
     }),
     syncDocuments: builder.mutation<FullSyncResult, void>({
       query: () => ({ url: "/sync", method: "POST" }),
-      invalidatesTags: ["Sources", "Items", "Documents"],
+      invalidatesTags: ["Sources", "Items", "Documents", "Approvals", "Audit", "Drafts"],
     }),
     getDocument: builder.query<DocumentRecord, string>({
       query: (id) => `/documents/${encodeURIComponent(id)}`,
@@ -183,6 +246,8 @@ export const careDeskApi = createApi({
       }),
       invalidatesTags: (result, _error, { id }) => result ? [
         { type: "Documents", id },
+        { type: "Approvals", id },
+        { type: "Drafts", id },
         "Items",
       ] : [],
     }),
@@ -191,6 +256,15 @@ export const careDeskApi = createApi({
 
 export const {
   useGetMeQuery,
+  useGetPrivacySettingsQuery,
+  useUpdatePrivacySettingsMutation,
+  useGetDocumentAiStatusQuery,
+  useCreateAiApprovalMutation,
+  useRevokeAiApprovalMutation,
+  useGetAiAuditQuery,
+  useReprocessDocumentMutation,
+  useGetDocumentDraftQuery,
+  usePolishDocumentDraftMutation,
   useUpdateMeMutation,
   useDeleteMeMutation,
   useLogoutMutation,

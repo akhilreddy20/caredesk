@@ -5,7 +5,6 @@ import {
   Menu,
   Settings2,
   ShieldCheck,
-  Trash2,
   UsersRound,
   X,
 } from "lucide-react";
@@ -21,14 +20,13 @@ import {
 import type { User } from "@caredesk/shared";
 import {
   careDeskApi,
-  useDeleteMeMutation,
   useGetFamilyQuery,
   useGetMeQuery,
   useGetSourcesQuery,
   useLogoutMutation,
   useUpdateMeMutation,
 } from "./api";
-import { Brand, Button, Loading, Modal, Notice } from "./components";
+import { Brand, Button, Loading, Notice } from "./components";
 import { LanguageProvider, useLanguage, type UiLanguage } from "./i18n";
 import { clearSourcePages, errorMessage, isUnauthorized } from "./lib";
 import { LoginPage } from "./pages/LoginPage";
@@ -36,6 +34,8 @@ import { OnboardingPage } from "./pages/OnboardingPage";
 import { SourcesPage } from "./pages/SourcesPage";
 import { DocumentReviewPage } from "./pages/DocumentReviewPage";
 import { store } from "./store";
+import { DeleteDataControl, ProcessingModeBadge } from "./privacy-controls";
+import { SettingsPage } from "./pages/SettingsPage";
 
 function HomeRedirect() {
   const family = useGetFamilyQuery();
@@ -69,10 +69,7 @@ function AppLayout({ user, children }: PropsWithChildren<{ user: User }>) {
   const navigate = useNavigate();
   const [updateMe, updateState] = useUpdateMeMutation();
   const [logout, logoutState] = useLogoutMutation();
-  const [deleteMe, deleteState] = useDeleteMeMutation();
   const [error, setError] = useState<string>();
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteInput, setDeleteInput] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
 
   const changeLanguage = async () => {
@@ -94,18 +91,7 @@ function AppLayout({ user, children }: PropsWithChildren<{ user: User }>) {
       setError(errorMessage(failure));
     }
   };
-  const deleteAccount = async () => {
-    try {
-      setError(undefined);
-      await deleteMe().unwrap();
-      clearSourcePages();
-      setDeleteOpen(false);
-      store.dispatch(careDeskApi.util.resetApiState());
-      navigate("/", { replace: true });
-    } catch (failure) {
-      setError(errorMessage(failure));
-    }
-  };
+
 
   return (
     <div className="app-shell">
@@ -125,6 +111,10 @@ function AppLayout({ user, children }: PropsWithChildren<{ user: User }>) {
           <NavLink to="/onboarding" onClick={() => setMenuOpen(false)}>
             <Settings2 size={17} />
             {t("Family & connections", "परिवार और कनेक्शन")}
+          </NavLink>
+          <NavLink to="/settings" onClick={() => setMenuOpen(false)}>
+            <ShieldCheck size={17} />
+            {t("Privacy settings", "गोपनीयता सेटिंग्स")}
           </NavLink>
         </nav>
         <div className="header-right">
@@ -163,6 +153,7 @@ function AppLayout({ user, children }: PropsWithChildren<{ user: User }>) {
           </button>
         </div>
       </header>
+      <div className="processing-mode-bar"><ProcessingModeBadge /></div>
       {error && (
         <div className="global-error">
           <Notice onDismiss={() => setError(undefined)}>{error}</Notice>
@@ -179,64 +170,9 @@ function AppLayout({ user, children }: PropsWithChildren<{ user: User }>) {
             "Google से केवल पढ़ने की अनुमति के साथ कनेक्ट है।",
           )}
         </span>
-        <button
-          type="button"
-          className="footer-delete"
-          onClick={() => {
-            setDeleteInput("");
-            setDeleteOpen(true);
-          }}
-        >
-          <Trash2 size={14} />
-          {t("Delete my CareDesk data", "मेरा CareDesk डेटा हटाएँ")}
-        </button>
+        <DeleteDataControl />
       </footer>
-      {deleteOpen && (
-        <Modal
-          title={t("Delete your CareDesk data?", "आपका CareDesk डेटा हटाएँ?")}
-          onClose={() => {
-            if (!deleteState.isLoading) setDeleteOpen(false);
-          }}
-        >
-          <div className="modal-body">
-            <p>
-              {t(
-                "This removes your family profiles, connections and all stored CareDesk records. Your original Drive files and Gmail messages will remain in Google.",
-                "इससे आपके परिवार की प्रोफ़ाइल, कनेक्शन और CareDesk में सहेजा गया सारा डेटा हट जाएगा। Google Drive की मूल फ़ाइलें और Gmail ईमेल बने रहेंगे।",
-              )}
-            </p>
-            <label className="field-label" htmlFor="delete-confirmation">
-              {t("Type DELETE to confirm", "पुष्टि के लिए DELETE लिखें")}
-            </label>
-            <input
-              id="delete-confirmation"
-              autoComplete="off"
-              value={deleteInput}
-              onChange={(event) => setDeleteInput(event.target.value)}
-              disabled={deleteState.isLoading}
-            />
-            {error && <Notice>{error}</Notice>}
-          </div>
-          <div className="modal-actions">
-            <Button
-              variant="secondary"
-              onClick={() => setDeleteOpen(false)}
-              disabled={deleteState.isLoading}
-            >
-              {t("Keep my data", "मेरा डेटा रखें")}
-            </Button>
-            <Button
-              variant="danger"
-              disabled={deleteInput !== "DELETE"}
-              busy={deleteState.isLoading}
-              onClick={() => void deleteAccount()}
-            >
-              <Trash2 size={16} />
-              {t("Delete all my data", "मेरा सारा डेटा हटाएँ")}
-            </Button>
-          </div>
-        </Modal>
-      )}
+
     </div>
   );
 }
@@ -273,6 +209,7 @@ export function App() {
             <Route path="/" element={<HomeRedirect />} />
             <Route path="/onboarding" element={<OnboardingPage />} />
             <Route path="/sources" element={<SourcesPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
             <Route path="/documents/:id" element={<DocumentReviewPage />} />
             <Route
               path="*"

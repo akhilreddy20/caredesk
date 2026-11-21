@@ -1,0 +1,48 @@
+import { Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { readFileSync } from 'node:fs';
+import { Pool, type PoolClient, type QueryResult, type QueryResultRow } from 'pg';
+
+@Injectable()
+export class DatabaseService implements OnApplicationShutdown {
+  readonly pool: Pool;
+  private readonly logger = new Logger(DatabaseService.name);
+
+  constructor(config: ConfigService) {
+    const caPath = config.get<string>('DATABASE_SSL_CA');
+    this.pool = new Pool({
+      connectionString: config.getOrThrow<string>('DATABASE_URL'),
+      ssl: config.get<string>('DATABASE_SSL_MODE') === 'disable' ? false : {
+        rejectUnauthorized: true,
+        ...(caPath ? { ca: readFileSync(caPath, 'utf8') } : {}),
+      },
+      max: 10,
+      connectionTimeoutMillis: 5000,
+      idleTimeoutMillis: 30000,
+      statement_timeout: 20000,
+      application_name: 'caredesk-api',
+    });
+    this.pool.on('error', () => this.logger.warn('Database connection failed. Check database connectivity.'));
+  }
+
+  query<T extends QueryResultRow>(text: string, values: unknown[] = []): Promise<QueryResult<T>> {
+    return this.pool.query<T>(text, values);
+  }
+
+  async withTransaction<T>(operation: (client: PoolClient) => Promise<T>): Promise<T> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await operation(client);
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async onApplicationShutdown() { await this.pool.end(); }
+}

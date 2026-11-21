@@ -136,7 +136,7 @@ export type Evidence = z.infer<typeof evidenceSchema>;
 export const extractedDocSchema = z.object({
   id: z.string().uuid(), itemId: z.string().uuid(), memberId: z.string().uuid().nullable(),
   docType: docTypeSchema,
-  fields: z.record(z.union([z.string(), z.number(), z.boolean(), z.null()])),
+  fields: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])),
   confidence: z.number().min(0).max(1),
   expiryDate: dateOnlySchema.nullable(), issueDate: dateOnlySchema.nullable(),
   amount: z.number().nonnegative().nullable(), currency: z.string().length(3).default('INR'),

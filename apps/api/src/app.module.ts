@@ -6,6 +6,10 @@ import { CommonModule } from './common/common.module';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
 import { FamilyModule } from './family/family.module';
+import { DriveModule } from './drive/drive.module';
+import { GmailModule } from './gmail/gmail.module';
+import { SourcesModule } from './sources/sources.module';
+import { IngestionModule } from './ingestion/ingestion.module';
 import { ExtractionModule } from './extraction/extraction.module';
 import { LinkingModule } from './linking/linking.module';
 import { ActionsModule } from './actions/actions.module';
@@ -15,7 +19,7 @@ import { SearchModule } from './search/search.module';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, envFilePath: resolve(__dirname, '../../../.env'), validate: validateEnv, cache: true }),
-    CommonModule, UsersModule, AuthModule, FamilyModule,
+    CommonModule, UsersModule, AuthModule, FamilyModule, DriveModule, GmailModule, SourcesModule, IngestionModule,
     ExtractionModule, LinkingModule, ActionsModule, NotificationsModule, SearchModule,
   ],
 })

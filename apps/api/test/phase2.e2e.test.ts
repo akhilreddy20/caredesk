@@ -11,7 +11,7 @@ import type { INestApplication } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ExtractionOutput, FamilyMember, ItemsResponse } from '@caredesk/shared';
+import type { DocumentDraft, ExtractionOutput, FamilyMember, ItemsResponse } from '@caredesk/shared';
 import type { ExtractionService } from '../src/extraction/extraction.service';
 import type { ProcessingJob } from '../src/common/queue.service';
 import type { ProcessingService as Processor } from '../src/ingestion/processing.service';
@@ -422,21 +422,59 @@ describe('Phase 2: actual local parsers, HTTP, PostgreSQL, and no AI providers',
     expect(externalCalls).toEqual([]);
   });
 
-  it('renders English/Hindi template drafts locally and permanently refuses polishing', async () => {
+  it('renders all four file-backed drafts from owned linked records without external AI', async () => {
     await startSync(); await drain();
-    const receipt = (await items()).find((item) => item.externalId === 'receipt-dad')!;
-    let draft: { contentVersion: string; correctionVersion: number } | undefined;
-    for (const kind of ['renewal_email', 'checklist', 'parent_message']) for (const language of ['en', 'hi']) {
+    const currentItems = await items();
+    const receipt = currentItems.find((item) => item.externalId === 'receipt-dad')!;
+    const policy = currentItems.find((item) => item.externalId === 'health-dad')!;
+    const notice = currentItems.find((item) => item.externalId === 'renewal-dad')!;
+    // A contact must be present in retained source content, never invented from
+    // the provider's display name. The existing extraction/links remain intact.
+    await database.query('UPDATE items SET email_excerpt=$2 WHERE id=$1 AND user_id=$3',
+      [notice.id, 'Provider contact: renewals@starhealth.in', owner.id]);
+    await request(server).get('/api/documents/drafts/languages').expect(401);
+    const catalogue = await request(server).get('/api/documents/drafts/languages').set(headers()).expect(200);
+    expect(catalogue.body.languages).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'en' }), expect.objectContaining({ code: 'hi', reviewStatus: 'draft' }),
+    ]));
+    let draft: DocumentDraft | undefined;
+    for (const kind of ['renewal_email', 'checklist', 'parent_message', 'payment_note']) for (const language of ['en', 'hi']) {
       const response = await request(server).get(`/api/documents/${receipt.id}/drafts?kind=${kind}&language=${language}`).set(headers()).expect(200);
-      expect(response.body).toMatchObject({ generation: 'template', kind, language, sourceItemIds: [receipt.id] });
-      expect(response.body.text).toContain('18,000');
-      expect(response.body.text).toContain('••••4321');
+      expect(response.body).toMatchObject({ generation: 'template', kind, language, reviewRequired: true });
+      expect(response.body.sourceItemIds).toEqual(expect.arrayContaining([receipt.id, policy.id, notice.id]));
+      expect(response.body.fieldSources.last_premium).toEqual([receipt.id]);
+      expect(response.body.fieldSources.payment_amount).toEqual([notice.id]);
+      expect(response.body.sources).toEqual(expect.arrayContaining([
+        expect.objectContaining({ itemId: policy.id, externalLink: policy.externalLink }),
+        expect.objectContaining({ itemId: receipt.id, externalLink: receipt.externalLink }),
+      ]));
+      if (kind !== 'parent_message') expect(response.body.text).toContain('••••4321');
+      if (kind === 'renewal_email') {
+        expect(response.body.recipient).toBe('renewals@starhealth.in');
+        expect(response.body.fieldSources.provider_contact).toEqual([notice.id]);
+        expect(response.body.text).toContain('18,000');
+        expect(response.body.missingFields).toContain('expiry_date');
+      }
+      if (kind === 'payment_note') expect(response.body.text).toContain('18,420');
+      if (kind === 'parent_message') expect(response.body.text).not.toContain('\n');
       expect(response.body).not.toHaveProperty('protectedValues');
+      expect(response.body.contextVersion).toMatch(/^[a-f0-9]{64}$/);
+      expect(response.body.warnings.length).toBeGreaterThan(0);
       draft = response.body;
     }
     await request(server).get(`/api/documents/${receipt.id}/drafts?kind=send_email`).set(headers()).expect(400);
+    await request(server).get(`/api/documents/${receipt.id}/drafts?language=not-installed`).set(headers()).expect(400);
     const stranger = await account();
     await request(server).get(`/api/documents/${receipt.id}/drafts`).set(headers(stranger)).expect(404);
+
+    // A linked-source revision invalidates the draft even though the opened
+    // receipt itself did not change; stale linked data cannot fill its slots.
+    await database.query("UPDATE items SET content_version='changed-notice',status='pending' WHERE id=$1 AND user_id=$2", [notice.id, owner.id]);
+    const fresh = await request(server).get(`/api/documents/${receipt.id}/drafts?kind=payment_note&language=hi`).set(headers()).expect(200);
+    expect(fresh.body.contextVersion).not.toBe(draft!.contextVersion);
+    expect(fresh.body.text).not.toContain('18,420');
+    expect(fresh.body.fieldSources.payment_amount ?? []).not.toContain(notice.id);
+
     await request(server).post(`/api/documents/${receipt.id}/drafts/polish`).set(headers())
       .send({ kind: 'renewal_email', language: 'en', contentVersion: draft!.contentVersion, correctionVersion: draft!.correctionVersion }).expect(403);
     await request(server).post('/api/privacy/approvals').set(headers())

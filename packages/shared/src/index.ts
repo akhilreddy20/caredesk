@@ -5,6 +5,7 @@ export * from './india';
 export * from './privacy';
 export * from './corrections';
 export * from './vehicle';
+export * from './drafts';
 
 export const DOC_TYPES = PHASE2_DOC_TYPES;
 export const docTypeSchema = z.enum(DOC_TYPES);

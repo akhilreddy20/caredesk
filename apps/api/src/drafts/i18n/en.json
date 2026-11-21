@@ -1,0 +1,314 @@
+{
+  "schemaVersion": 1,
+  "code": "en",
+  "name": "English",
+  "nativeName": "English",
+  "numberLocale": "en-IN",
+  "reviewStatus": "draft",
+  "nativeReview": {
+    "reviewer": null,
+    "reviewedAt": null,
+    "notes": "Draft wording. Human native-speaker review has not been completed; confirm terminology, tone and all four template types before marking reviewed."
+  },
+  "unknown": "unknown",
+  "documentLabels": {
+    "health_insurance": "health insurance",
+    "term_insurance": "term insurance",
+    "motor_insurance": "motor insurance",
+    "rc": "vehicle registration certificate",
+    "puc": "pollution under control certificate",
+    "driving_licence": "driving licence",
+    "identity": "identity document",
+    "rent_agreement": "rent agreement",
+    "property_tax": "property tax receipt",
+    "utility_bill": "utility bill",
+    "premium_receipt": "premium receipt",
+    "renewal_notice": "renewal notice",
+    "lab_report": "lab report",
+    "warranty": "warranty",
+    "other": "document"
+  },
+  "slotLabels": {
+    "doc_type": "Document",
+    "holder": "Holder",
+    "provider": "Provider",
+    "provider_contact": "Provider contact",
+    "reference_last4": "Policy / reference ending",
+    "expiry_date": "Recorded expiry date",
+    "due_date": "Recorded payment due date",
+    "last_premium": "Latest recorded premium",
+    "payment_amount": "Amount stated in notice/bill",
+    "vehicle_last4": "Vehicle registration ending"
+  },
+  "warnings": {
+    "source_needs_review": "At least one source needs review. Confirm its details before using this draft.",
+    "source_outdated": "A source has changed or is unavailable. Its outdated fields are not used.",
+    "ambiguous_policy": "More than one policy could apply. Confirm the correct policy before using this draft.",
+    "conflicting_holder": "Linked records disagree about the holder. Confirm the correct name.",
+    "conflicting_provider": "Linked records disagree about the provider. Confirm the correct provider.",
+    "conflicting_reference": "Linked records disagree about the reference. Confirm the original reference privately.",
+    "conflicting_expiry_date": "Linked records disagree about the expiry date. The draft does not choose a date.",
+    "conflicting_due_date": "Linked records disagree about the payment deadline. Confirm the original notice.",
+    "conflicting_payment_amount": "Linked records disagree about the amount payable. Confirm the amount before paying.",
+    "conflicting_last_premium": "The latest premium cannot be determined consistently from the linked records.",
+    "conflicting_contact": "More than one provider contact was found. Confirm the recipient before sending anything.",
+    "receipt_date_missing": "A receipt has no reliable issue date, so it cannot establish the latest premium.",
+    "linked_records_truncated": "There are more linked records than this draft can examine. Review the complete document list."
+  },
+  "templates": {
+    "renewal_email": {
+      "subject": "Renewal enquiry: {{doc_type}} / {{reference_last4}}",
+      "requiredSlots": [
+        "holder",
+        "provider",
+        "reference_last4",
+        "expiry_date",
+        "last_premium"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "Hello,"
+        },
+        {
+          "type": "text",
+          "text": "Please confirm the renewal requirements for the following document. These details come from the connected records and need checking against the originals."
+        },
+        {
+          "type": "details",
+          "slots": [
+            "doc_type",
+            "holder",
+            "provider",
+            "provider_contact",
+            "reference_last4",
+            "expiry_date",
+            "last_premium",
+            "due_date"
+          ],
+          "omitIfMissing": [
+            "provider_contact",
+            "due_date"
+          ]
+        },
+        {
+          "type": "text",
+          "text": "Please confirm the current renewal amount, payment deadline and required documents before any payment. Please also share an updated document or receipt if one is available."
+        },
+        {
+          "type": "text",
+          "text": "Thank you."
+        }
+      ]
+    },
+    "checklist": {
+      "subject": null,
+      "requiredSlots": [
+        "holder"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "Documents to keep ready, if available"
+        },
+        {
+          "type": "details",
+          "slots": [
+            "doc_type",
+            "holder",
+            "provider",
+            "reference_last4",
+            "vehicle_last4"
+          ],
+          "omitIfMissing": [
+            "provider",
+            "reference_last4",
+            "vehicle_last4"
+          ]
+        },
+        {
+          "type": "checklist",
+          "heading": "Suggested preparation for {{doc_type}}:"
+        },
+        {
+          "type": "text",
+          "text": "This is a preparation list, not confirmation that these documents exist or that every item is required. Check the original records and the provider’s requirements."
+        }
+      ]
+    },
+    "parent_message": {
+      "subject": null,
+      "requiredSlots": [
+        "holder"
+      ],
+      "blocks": [
+        {
+          "type": "paragraph",
+          "parts": [
+            {
+              "text": "Hi {{holder}}, ",
+              "when": {
+                "slot": "holder",
+                "present": true
+              }
+            },
+            {
+              "text": "Hi, ",
+              "when": {
+                "slot": "holder",
+                "present": false
+              }
+            },
+            {
+              "text": "I’m checking our {{doc_type}} paperwork. "
+            },
+            {
+              "text": "The recorded expiry date is {{expiry_date}}. ",
+              "when": {
+                "slot": "expiry_date",
+                "present": true
+              }
+            },
+            {
+              "text": "The recorded payment deadline is {{due_date}}. ",
+              "when": {
+                "slot": "due_date",
+                "present": true
+              }
+            },
+            {
+              "text": "When you have a moment, please let me know if you have a newer document or receipt. We can go through it together and confirm the details before taking the next step."
+            }
+          ]
+        }
+      ]
+    },
+    "payment_note": {
+      "subject": null,
+      "requiredSlots": [
+        "holder",
+        "provider",
+        "reference_last4",
+        "payment_amount",
+        "due_date"
+      ],
+      "blocks": [
+        {
+          "type": "text",
+          "text": "Payment details to verify"
+        },
+        {
+          "type": "details",
+          "slots": [
+            "doc_type",
+            "holder",
+            "provider",
+            "reference_last4",
+            "payment_amount",
+            "due_date",
+            "last_premium"
+          ],
+          "omitIfMissing": [
+            "last_premium"
+          ]
+        },
+        {
+          "type": "text",
+          "text": "Confirm the amount, deadline and payment destination using the original notice or bill. Before making another payment, check whether any balance is still outstanding and whether payment has already been recorded. A previous premium receipt does not establish the current balance. This note does not confirm that a payment has been made."
+        }
+      ]
+    }
+  },
+  "checklists": {
+    "health_insurance": [
+      "Keep the policy schedule and the list of covered family members ready.",
+      "Keep the latest premium receipt and any renewal notice ready.",
+      "Keep the insurance card and the identity documents requested by the insurer ready.",
+      "Ask the insurer to confirm the renewal amount, deadline and any required medical documents."
+    ],
+    "term_insurance": [
+      "Keep the term policy schedule and nominee details ready.",
+      "Keep the latest premium receipt and renewal notice ready.",
+      "Keep the identity and address documents requested by the insurer ready.",
+      "Confirm the term, payment deadline and any requested declarations with the insurer."
+    ],
+    "motor_insurance": [
+      "Keep the motor policy schedule and vehicle registration certificate (RC) ready.",
+      "Keep the current PUC certificate and driving licence ready if requested.",
+      "Keep the latest premium receipt and renewal notice ready.",
+      "Confirm the registration, cover period and renewal amount with the insurer."
+    ],
+    "rc": [
+      "Keep the original vehicle registration certificate (RC) ready.",
+      "Keep the vehicle insurance policy and PUC certificate ready.",
+      "Keep identity, address and vehicle ownership documents ready if the transport office requests them.",
+      "Confirm the applicable form and requirements with the transport office before submitting documents."
+    ],
+    "puc": [
+      "Keep the vehicle registration certificate (RC) and previous PUC certificate ready.",
+      "Keep the vehicle available for testing at an authorised PUC centre.",
+      "Keep any existing PUC fee receipt ready.",
+      "Confirm the test requirements, fee and new validity dates at the centre."
+    ],
+    "driving_licence": [
+      "Keep the current driving licence ready.",
+      "Keep the identity, address and date-of-birth documents requested by the transport office ready.",
+      "Keep the application acknowledgement and fee receipt if already available.",
+      "Check whether a medical certificate or photograph is required for this application."
+    ],
+    "identity": [
+      "Keep the original identity document and any correction acknowledgement ready.",
+      "Keep the supporting name, address or date-of-birth documents requested by the issuer ready.",
+      "Use the issuer’s official process and share only the information it requires.",
+      "Compare the details privately; do not put a full Aadhaar or PAN number in this draft."
+    ],
+    "rent_agreement": [
+      "Keep the signed rent agreement and any renewal or amendment ready.",
+      "Keep recent rent receipts or payment records ready.",
+      "Keep the landlord and tenant contact details ready.",
+      "Confirm the rent, deposit, dates and any documents requested for renewal with the other party."
+    ],
+    "property_tax": [
+      "Keep the latest property tax receipt and assessment notice ready.",
+      "Keep the property reference and ownership documents ready.",
+      "Keep any payment acknowledgement or earlier receipt ready.",
+      "Confirm the assessment period, amount and deadline with the local authority."
+    ],
+    "utility_bill": [
+      "Keep the latest bill and the previous payment receipt ready.",
+      "Keep the service connection or consumer reference ready.",
+      "Keep any correction or complaint acknowledgement ready.",
+      "Confirm the billing period, amount payable and due date with the utility provider."
+    ],
+    "premium_receipt": [
+      "Keep the premium receipt and its related policy schedule ready.",
+      "Keep the related renewal notice ready if available.",
+      "Keep the payment acknowledgement ready for private comparison.",
+      "Ask the insurer to resolve any difference in the amount, policy reference or cover period."
+    ],
+    "renewal_notice": [
+      "Keep the renewal notice and the existing policy or document ready.",
+      "Keep the latest receipt and any newer policy schedule ready.",
+      "Keep the holder details and masked reference ready for comparison.",
+      "Confirm the current amount, due date and renewal requirements with the provider."
+    ],
+    "lab_report": [
+      "Keep the lab report and the related prescription or test request ready.",
+      "Keep earlier reports for the same test ready if available.",
+      "Keep the test date, patient details and laboratory contact ready.",
+      "Ask the treating clinician which documents are needed; this checklist does not interpret results."
+    ],
+    "warranty": [
+      "Keep the purchase invoice and warranty certificate ready.",
+      "Keep any service or repair receipts ready.",
+      "Keep the product identification and seller or service-centre contact ready.",
+      "Confirm the warranty terms and required claim documents with the provider."
+    ],
+    "other": [
+      "Keep the original document and any related notice or receipt ready.",
+      "Keep the holder details and available masked reference ready.",
+      "Identify the document type and provider before relying on a checklist.",
+      "Confirm the required documents directly with the relevant provider."
+    ]
+  }
+}

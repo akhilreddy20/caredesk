@@ -6,6 +6,8 @@ import { DraftsService } from './drafts.service';
 @Controller('documents')
 export class DraftsController {
   constructor(@Inject(DraftsService) private readonly drafts: DraftsService) {}
+  @Get('drafts/languages')
+  languages() { return this.drafts.languages(); }
   @Get(':id/drafts')
   get(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string, @Query() query: unknown) {
     return this.drafts.get(user.id, id, query);

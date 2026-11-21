@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeVehicleRegistration, vehicleDisplayLast4, vehicleMatchIdentity } from '@caredesk/shared';
-import { emptyExtraction } from '../extraction/extraction.service';
 import { renderDraft } from '../drafts/draft-templates';
 
 describe('private vehicle identities', () => {
@@ -21,7 +20,10 @@ describe('private vehicle identities', () => {
   });
   it('keeps full registrations out of both draft languages and their literal-value metadata', () => {
     for (const language of ['en', 'hi'] as const) {
-      const draft = renderDraft({ ...emptyExtraction(), vehicle_reg: 'KA01AB1234' }, 'checklist', language);
+      const draft = renderDraft({ facts: { docType: 'motor_insurance', holder: null, provider: null,
+        providerContact: null, policyLast4: null, expiryDate: null, dueDate: null,
+        lastPremium: null, paymentAmount: null, vehicleLast4: 'KA01AB1234' },
+        sources: [], fieldSources: {}, warnings: [] }, 'checklist', language);
       expect(JSON.stringify(draft)).not.toContain('KA01AB1234');
       expect(draft.text).toContain('1234');
     }

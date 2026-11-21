@@ -1,4 +1,7 @@
 import { Module } from '@nestjs/common';
-// Phase boundary only; retrieval and Q&A belong to a later phase.
-@Module({})
+import { ExtractionModule } from '../extraction/extraction.module';
+import { SearchController } from './search.controller';
+import { SearchService } from './search.service';
+
+@Module({ imports: [ExtractionModule], controllers: [SearchController], providers: [SearchService], exports: [SearchService] })
 export class SearchModule {}

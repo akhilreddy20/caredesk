@@ -133,8 +133,11 @@ beforeAll(async () => {
     process.env[key] = value;
   }
   database = new PGlite({ extensions: { vector } });
-  const sql = await readFile(new URL('../../../supabase/migrations/0001_caredesk_phase1.sql', import.meta.url), 'utf8');
-  await database.exec(`BEGIN;\n${sql}\nCOMMIT;`);
+  for (const file of ['0001_caredesk_phase1.sql', '0002_processing_actions.sql']) {
+    const sql = await readFile(new URL(`../../../supabase/migrations/${file}`, import.meta.url), 'utf8');
+    await database.exec(`BEGIN;\n${sql}\nCOMMIT;`);
+  }
+  await database.exec('SET search_path=public,extensions,pg_catalog');
 
   const databaseAdapter = {
     async query<Row>(statement: string, params: unknown[] = []): Promise<PgResult<Row>> {
@@ -161,7 +164,7 @@ beforeAll(async () => {
 
   const module = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(DatabaseService).useValue(databaseAdapter)
-    .overrideProvider(QueueService).useValue({ isReady: async () => true })
+    .overrideProvider(QueueService).useValue({ isReady: async () => true, removeUserJobs: async () => undefined })
     .overrideProvider(DriveService).useValue(drive)
     .overrideProvider(GmailService).useValue(gmail)
     .compile();
@@ -191,7 +194,7 @@ afterAll(async () => {
 describe('real Nest HTTP application with isolated external services', () => {
   it('serves health, protects private routes, and never exposes stored credentials from getMe', async () => {
     const health = await request(server).get('/health').expect(200);
-    expect(health.body).toEqual({ status: 'ok', phase: 1, database: 'ok', redis: 'ok' });
+    expect(health.body).toEqual({ status: 'ok', phase: 2, database: 'ok', redis: 'ok' });
     expect(health.headers['cache-control']).toBe('no-store');
     await request(server).get('/api/users/me').expect(401);
     await request(server).get('/api/items').expect(401);
@@ -285,7 +288,8 @@ describe('real Nest HTTP application with isolated external services', () => {
     const refreshed = await syncSource(driveSource);
     expect(refreshed.items[0]?.id).toBe(firstDrive.items[0]?.id);
     const freshList = await request(server).get('/api/items').set(sessionHeaders(owner)).expect(200);
-    expect((freshList.body as ItemsResponse).total).toBe(2);
+    // A single refreshed preview page cannot erase previously loaded/processed rows.
+    expect((freshList.body as ItemsResponse).total).toBe(3);
     expect(drive.downloadFile).not.toHaveBeenCalled();
     expect(gmail.fetchMessageText).not.toHaveBeenCalled();
     expect((await database.query('SELECT id FROM extractions')).rows).toEqual([]);

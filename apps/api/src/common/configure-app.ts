@@ -15,7 +15,9 @@ export function configureApp(app: INestApplication): void {
     response.setHeader('Cache-Control', 'no-store');
     next();
   });
-  app.enableCors({ origin: config.getOrThrow<string>('WEB_ORIGIN'), credentials: true, allowedHeaders: ['Content-Type', 'X-CSRF-Token'], methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'] });
+  app.enableCors({ origin: config.getOrThrow<string>('WEB_ORIGIN'), credentials: true,
+    allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'If-Match'], exposedHeaders: ['ETag'],
+    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'] });
   app.setGlobalPrefix('api');
   app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true, forbidUnknownValues: true, validationError: { target: false, value: false } }));
   app.useGlobalFilters(new ApiExceptionFilter());

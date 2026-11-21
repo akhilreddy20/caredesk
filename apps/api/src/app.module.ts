@@ -15,12 +15,13 @@ import { LinkingModule } from './linking/linking.module';
 import { ActionsModule } from './actions/actions.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { SearchModule } from './search/search.module';
+import { DocumentsModule } from './documents/documents.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, envFilePath: resolve(__dirname, '../../../.env'), validate: validateEnv, cache: true }),
     CommonModule, UsersModule, AuthModule, FamilyModule, DriveModule, GmailModule, SourcesModule, IngestionModule,
-    ExtractionModule, LinkingModule, ActionsModule, NotificationsModule, SearchModule,
+    ExtractionModule, LinkingModule, ActionsModule, NotificationsModule, SearchModule, DocumentsModule,
   ],
 })
 export class AppModule {}

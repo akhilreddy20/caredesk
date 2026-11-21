@@ -22,23 +22,14 @@ import type {
   CorrectionRule,
   CorrectionRuleAudit,
   CorrectionLearningHint,
+  DraftKind,
+  DraftLanguage,
+  DocumentDraft,
+  DraftTemplateLanguage,
 } from "@caredesk/shared";
 
 export type PrivacySettingsPatch = Pick<PrivacySettings, "localOnly" | "allowExternalAi" | "senderAllowlist">;
-export type DraftKind = "renewal_email" | "checklist" | "parent_message";
-export type DraftLanguage = "en" | "hi";
-export interface DocumentDraft {
-  kind: DraftKind;
-  language: DraftLanguage;
-  subject: string | null;
-  text: string;
-  sourceItemIds: string[];
-  generation: "template";
-  reviewRequired: boolean;
-  missingFields: string[];
-  contentVersion: string;
-  correctionVersion: number;
-}
+export type { DraftKind, DraftLanguage, DocumentDraft, DraftTemplateLanguage } from "@caredesk/shared";
 
 export interface FullSyncResult {
   discovered: number;
@@ -145,6 +136,9 @@ export const careDeskApi = createApi({
     getDocumentDraft: builder.query<DocumentDraft, { id: string; kind: DraftKind; language: DraftLanguage }>({
       query: ({ id, ...params }) => ({ url: `/documents/${encodeURIComponent(id)}/drafts`, params }),
       providesTags: (_result, _error, { id }) => [{ type: "Drafts", id }],
+    }),
+    getDraftLanguages: builder.query<{ languages: DraftTemplateLanguage[] }, void>({
+      query: () => "/documents/drafts/languages",
     }),
     getCorrectionRules: builder.query<{ rules: CorrectionRule[] }, void>({
       query: () => "/correction-rules", providesTags: ["CorrectionRules"],
@@ -261,6 +255,7 @@ export const {
   useGetCorrectionAuditQuery,
   useReprocessDocumentMutation,
   useGetDocumentDraftQuery,
+  useGetDraftLanguagesQuery,
   useUpdateMeMutation,
   useDeleteMeMutation,
   useLogoutMutation,

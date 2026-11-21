@@ -4,34 +4,21 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import pg from 'pg';
+import { databaseTarget } from './storage-policy.cjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 dotenv.config({ path: join(repoRoot, '.env'), quiet: true });
 
 const { DATABASE_URL, DATABASE_SSL_MODE = 'verify-full', DATABASE_SSL_CA } = process.env;
 if (!DATABASE_URL) {
-  throw new Error('DATABASE_URL is required. Configure the local PostgreSQL service using .env.example.');
+  throw new Error('DATABASE_URL is required. Configure PostgreSQL using .env.example.');
 }
 if (!['verify-full', 'disable'].includes(DATABASE_SSL_MODE)) {
   throw new Error('DATABASE_SSL_MODE must be verify-full or disable.');
 }
 
-let connectionUrl;
-try { connectionUrl = new URL(DATABASE_URL); }
-catch { throw new Error('DATABASE_URL must be a valid local PostgreSQL URL.'); }
-if (!['postgres:', 'postgresql:'].includes(connectionUrl.protocol)) {
-  throw new Error('DATABASE_URL must use postgres:// or postgresql://.');
-}
-// node-postgres URL SSL parameters can silently replace an explicit SSL object.
-// Reject them so DATABASE_SSL_MODE remains the single auditable TLS control.
-for (const key of ['sslmode', 'sslcert', 'sslkey', 'sslrootcert', 'ssl']) {
-  if (connectionUrl.searchParams.has(key)) {
-    throw new Error(`Remove ${key} from DATABASE_URL; use DATABASE_SSL_MODE and DATABASE_SSL_CA instead.`);
-  }
-}
-if (!['localhost', '127.0.0.1', '[::1]'].includes(connectionUrl.hostname)) {
-  throw new Error('Local-only migrations require loopback PostgreSQL. Remote data has not been changed; export and restore it deliberately before migrating.');
-}
+// The same no-I/O policy is used by startup, the socket guard and this pre-build CLI.
+databaseTarget(DATABASE_URL, DATABASE_SSL_MODE);
 
 const ssl = DATABASE_SSL_MODE === 'verify-full'
   ? {

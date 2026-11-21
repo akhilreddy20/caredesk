@@ -4,7 +4,7 @@ import net from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { allowedGoogleUrl, assertHttpAllowed, installNetworkGuard } from './network-guard';
 
-describe('local-only network boundary', () => {
+describe('AI-free Google and configured-storage network boundary', () => {
   let restore: (() => void) | undefined;
   afterEach(() => { restore?.(); restore = undefined; vi.restoreAllMocks(); });
 
@@ -56,7 +56,7 @@ describe('local-only network boundary', () => {
     expect(() => https.request({ hostname: 'www.googleapis.com', path: '/drive/v3/files', servername: 'generativelanguage.googleapis.com' })).toThrow('blocked');
     expect(() => https.request({ hostname: 'www.googleapis.com', path: '/drive/v3/files', rejectUnauthorized: false })).toThrow('blocked');
   });
-  it('blocks direct sockets except exact Google hosts and configured loopback storage ports', () => {
+  it('blocks direct sockets except exact Google hosts and configured storage tuples', () => {
     const socket = new net.Socket();
     const original = vi.spyOn(net.Socket.prototype, 'connect').mockReturnValue(socket);
     restore = installNetworkGuard({ databaseUrl: 'postgres://local:local@127.0.0.1:5432/caredesk', redisUrl: 'redis://localhost:6379' });
@@ -64,9 +64,50 @@ describe('local-only network boundary', () => {
     expect(() => socket.connect({ host: '127.0.0.1', port: 11434 })).toThrow('blocked');
     expect(() => socket.connect({ host: 'localhost', port: 6379 })).not.toThrow();
     expect(() => socket.connect({ host: '127.0.0.1', port: 5432 })).not.toThrow();
+    expect(() => socket.connect({ host: 'localhost', port: 5432 })).toThrow('blocked');
+    expect(() => socket.connect({ host: '127.0.0.1', port: 6379 })).toThrow('blocked');
     expect(() => socket.connect({ host: 'www.googleapis.com', port: 443 })).not.toThrow();
     expect(original).toHaveBeenCalledTimes(3);
     expect(() => installNetworkGuard({ databaseUrl: 'postgres://user:secret@remote.test:5432/db' })).toThrow('blocked');
+  });
+  it('permits only the chosen Supabase socket and private Docker Redis, without granting HTTP access', () => {
+    const socket = new net.Socket();
+    const original = vi.spyOn(net.Socket.prototype, 'connect').mockReturnValue(socket);
+    const host = 'aws-0-ap-south-1.pooler.supabase.com';
+    const options = { databaseUrl: `postgres://postgres:secret@${host}:5432/postgres`, databaseSslMode: 'verify-full' as const,
+      redisUrl: 'redis://redis:6379' };
+    restore = installNetworkGuard(options);
+    expect(() => socket.connect({ host, port: 5432 })).not.toThrow();
+    expect(() => socket.connect({ host: 'redis', port: 6379 })).not.toThrow();
+    expect(original).toHaveBeenCalledTimes(2);
+    for (const [hostname, port] of [[host, 6543], [host, 443], ['aws-1-ap-south-1.pooler.supabase.com', 5432],
+      ['db.abcdefghijklmnopqrst.supabase.co', 5432], ['127.0.0.1', 5432], ['redis', 5432], ['api.openai.com', 5432]] as const) {
+      expect(() => socket.connect({ host: hostname, port })).toThrow('blocked');
+    }
+    for (const value of [`https://${host}:5432`, `https://${host}`, 'http://redis:6379']) {
+      expect(() => assertHttpAllowed(value, options)).toThrow('blocked');
+    }
+    expect(() => socket.connect({ host, port: 5432, lookup: (() => undefined) as unknown as typeof import('node:dns').lookup })).toThrow('blocked');
+  });
+  it('permits an exact configured IPv6 loopback destination without opening other local destinations', () => {
+    const socket = new net.Socket();
+    const original = vi.spyOn(net.Socket.prototype, 'connect').mockReturnValue(socket);
+    restore = installNetworkGuard({ databaseUrl: 'postgres://local:local@[::1]:5433/caredesk', databaseSslMode: 'disable' });
+    expect(() => socket.connect({ host: '::1', port: 5433 })).not.toThrow();
+    expect(() => socket.connect({ host: '127.0.0.1', port: 5433 })).toThrow('blocked');
+    expect(() => socket.connect({ host: '::1', port: 5432 })).toThrow('blocked');
+    expect(original).toHaveBeenCalledTimes(1);
+  });
+  it.each([
+    { databaseUrl: 'postgres://postgres:secret@db.abcdefghijklmnopqrst.supabase.co:5432/postgres', databaseSslMode: 'disable' as const },
+    { databaseUrl: 'postgres://postgres:secret@db.abcdefghijklmnopqrst.supabase.co:5432/postgres?host=external.test' },
+    { databaseUrl: 'postgres://postgres:secret@localhost:5432/postgres?sslmode=no-verify' },
+    { redisUrl: 'redis://redis:6379?host=external.test' },
+    { redisUrl: 'rediss://cache.example.test:6379' },
+  ])('rejects unapproved storage configuration before installing a guard', (options) => {
+    const priorFetch = globalThis.fetch;
+    expect(() => installNetworkGuard(options)).toThrow('blocked');
+    expect(globalThis.fetch).toBe(priorFetch);
   });
   it('allows an explicit test server while still blocking unrelated loopback ports', async () => {
     const server = http.createServer((_request, response) => response.end('local-test'));

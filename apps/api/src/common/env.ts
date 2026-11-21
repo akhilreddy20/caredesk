@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { databaseTarget, redisTarget } from '../../../../scripts/storage-policy.cjs';
 
 const secureOrigin = z.string().url().refine((value) => {
   if (!URL.canParse(value)) return false;
@@ -44,22 +45,13 @@ const envSchema = z.object({
   if (env.NODE_ENV === 'production' && (!env.COOKIE_SECURE || !env.WEB_ORIGIN.startsWith('https:') || !env.API_ORIGIN.startsWith('https:'))) {
     ctx.addIssue({ code: 'custom', path: ['COOKIE_SECURE'], message: 'Production requires secure cookies and HTTPS origins' });
   }
-  for (const key of ['DATABASE_URL', 'REDIS_URL'] as const) {
-    try {
-      if (!['localhost', '127.0.0.1', '[::1]', '::1'].includes(new URL(env[key]).hostname)) {
-        ctx.addIssue({ code: 'custom', path: [key], message: 'Local-only CareDesk requires loopback storage. Existing remote data is unchanged; migrate it deliberately before starting.' });
-      }
-    } catch { /* URL validation reports the field without exposing credentials. */ }
+  if (env.NODE_ENV === 'production' && env.WEB_ORIGIN !== env.API_ORIGIN) {
+    ctx.addIssue({ code: 'custom', path: ['WEB_ORIGIN'], message: 'Production serves the web application and API from the same HTTPS origin; WEB_ORIGIN must equal API_ORIGIN.' });
   }
-  let db: URL;
-  try { db = new URL(env.DATABASE_URL); }
-  catch { return; }
-  if (env.DATABASE_SSL_MODE === 'disable' && !['localhost', '127.0.0.1', '[::1]', '::1'].includes(db.hostname)) {
-    ctx.addIssue({ code: 'custom', path: ['DATABASE_SSL_MODE'], message: 'TLS may only be disabled for a loopback database' });
-  }
-  for (const name of ['sslmode', 'sslcert', 'sslkey', 'sslrootcert', 'ssl']) {
-    if (db.searchParams.has(name)) ctx.addIssue({ code: 'custom', path: ['DATABASE_URL'], message: 'Use DATABASE_SSL_MODE and DATABASE_SSL_CA instead of URL SSL parameters' });
-  }
+  try { databaseTarget(env.DATABASE_URL, env.DATABASE_SSL_MODE); }
+  catch (error) { ctx.addIssue({ code: 'custom', path: ['DATABASE_URL'], message: error instanceof Error ? error.message : 'Invalid database configuration.' }); }
+  try { redisTarget(env.REDIS_URL); }
+  catch (error) { ctx.addIssue({ code: 'custom', path: ['REDIS_URL'], message: error instanceof Error ? error.message : 'Invalid Redis configuration.' }); }
 });
 
 export function validateEnv(input: Record<string, unknown>) {

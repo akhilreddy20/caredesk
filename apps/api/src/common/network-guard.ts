@@ -2,6 +2,7 @@ import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import { syncBuiltinESMExports } from 'node:module';
+import { databaseTarget, normalizeSocketHost, redisTarget } from '../../../../scripts/storage-policy.cjs';
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '[::1]', 'localhost']);
 const GOOGLE_PATHS: Readonly<Record<string, readonly RegExp[]>> = {
@@ -13,13 +14,14 @@ const GOOGLE_PATHS: Readonly<Record<string, readonly RegExp[]>> = {
 
 export interface NetworkGuardOptions {
   databaseUrl?: string;
+  databaseSslMode?: 'verify-full' | 'disable';
   redisUrl?: string;
   /** Only a test harness may supply its own HTTP server port. Production supplies none. */
   testHttpPorts?: readonly number[];
 }
 
 export class OutboundNetworkBlockedError extends Error {
-  constructor() { super('Outbound request blocked: only the required Google APIs and local storage are permitted.'); }
+  constructor() { super('Outbound request blocked: only the required Google APIs and configured storage destinations are permitted.'); }
 }
 
 export function allowedGoogleUrl(value: URL, method = 'GET'): boolean {
@@ -38,16 +40,24 @@ export function assertHttpAllowed(value: string | URL, options: NetworkGuardOpti
   throw new OutboundNetworkBlockedError();
 }
 
-function localPorts(options: NetworkGuardOptions): Set<number> {
-  const ports = new Set<number>();
-  for (const [raw, fallback] of [[options.databaseUrl, 5432], [options.redisUrl, 6379]] as const) {
-    if (!raw) continue;
-    const url = new URL(raw);
-    if (!LOOPBACK.has(url.hostname)) throw new OutboundNetworkBlockedError();
-    ports.add(Number(url.port || fallback));
-  }
-  options.testHttpPorts?.forEach((port) => ports.add(port));
-  return ports;
+function tuple(hostname: string, port: number): string {
+  return JSON.stringify([normalizeSocketHost(hostname), port]);
+}
+
+function permittedSockets(options: NetworkGuardOptions): Set<string> {
+  const destinations = new Set(Object.keys(GOOGLE_PATHS).map((hostname) => tuple(hostname, 443)));
+  try {
+    const storage = [
+      ...(options.databaseUrl ? [databaseTarget(options.databaseUrl, options.databaseSslMode)] : []),
+      ...(options.redisUrl ? [redisTarget(options.redisUrl)] : []),
+    ];
+    for (const { hostname, port } of storage) destinations.add(tuple(hostname, port));
+    for (const port of options.testHttpPorts ?? []) {
+      if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid test port');
+      LOOPBACK.forEach((hostname) => destinations.add(tuple(hostname, port)));
+    }
+  } catch { throw new OutboundNetworkBlockedError(); }
+  return destinations;
 }
 
 function requestTarget(args: unknown[], protocol: 'http:' | 'https:'): { url: URL; method: string } {
@@ -89,7 +99,7 @@ function requestTarget(args: unknown[], protocol: 'http:' | 'https:'): { url: UR
 
 /** Process-level defense for the supported Node transports; this is not an OS firewall. */
 export function installNetworkGuard(options: NetworkGuardOptions = {}): () => void {
-  const permittedLocalPorts = localPorts(options);
+  const permittedDestinations = permittedSockets(options);
   const original = { fetch: globalThis.fetch, httpRequest: http.request, httpGet: http.get,
     httpsRequest: https.request, httpsGet: https.get, connect: net.Socket.prototype.connect };
 
@@ -119,10 +129,12 @@ export function installNetworkGuard(options: NetworkGuardOptions = {}): () => vo
     const connection: Record<string, unknown> = first && typeof first === 'object' ? first as Record<string, unknown> : {
       port: first, host: typeof args[1] === 'string' ? args[1] : 'localhost',
     };
-    const hostname = String(connection.host ?? connection.hostname ?? 'localhost');
+    const hostname = normalizeSocketHost(connection.host ?? connection.hostname ?? 'localhost');
     const port = Number(connection.port);
-    if (connection.path || connection.lookup || (!LOOPBACK.has(hostname) && !(GOOGLE_PATHS[hostname] && port === 443))
-      || (LOOPBACK.has(hostname) && !permittedLocalPorts.has(port))) throw new OutboundNetworkBlockedError();
+    if (connection.path || connection.lookup || connection.createConnection || connection.checkServerIdentity
+      || connection.rejectUnauthorized === false
+      || (connection.servername && normalizeSocketHost(connection.servername) !== hostname)
+      || !permittedDestinations.has(tuple(hostname, port))) throw new OutboundNetworkBlockedError();
     return Reflect.apply(original.connect, this, args);
   } as typeof net.Socket.prototype.connect;
   syncBuiltinESMExports();

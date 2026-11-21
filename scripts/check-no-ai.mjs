@@ -9,6 +9,7 @@ const AI_PACKAGES = /^(?:(?:openai|ai|ollama|ollama-js|anthropic|cohere-ai|voyag
 const AI_HOSTS = /(?:api\.(?:anthropic|openai|voyageai|cohere|groq|mistral)\.com|api\.replicate\.com|(?:generativelanguage|aiplatform)\.googleapis\.com|(?:^|\.)openai\.azure\.com|api-inference\.huggingface\.co|openrouter\.ai)/i;
 const TRANSPORTS = new Set(['http', 'https', 'http2', 'net', 'tls', 'undici', 'node-fetch', 'axios', 'got', 'superagent']);
 const RUNTIME_GUARD = 'apps/api/src/common/network-guard.ts';
+const STORAGE_POLICY = 'scripts/storage-policy.cjs';
 const TYPESCRIPT = /\.[cm]?[jt]sx?$/;
 const TEST_FILE = /(?:\.test\.|\.spec\.|\/test\/)/;
 const OMIT = new Set(['node_modules', 'dist', '.git', '.artifacts', '.vite']);
@@ -17,7 +18,7 @@ export function isAiPackage(name) { return AI_PACKAGES.test(name); }
 export function inspectSource(source, filename) {
   const failures = [];
   const ast = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true, filename.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
-  const api = filename.startsWith('apps/api/src/');
+  const api = filename.startsWith('apps/api/src/') || filename === STORAGE_POLICY;
   function report(node, message) {
     const line = ast.getLineAndCharacterOfPosition(node.getStart(ast)).line + 1;
     failures.push(`${filename}:${line}: ${message}`);
@@ -74,6 +75,13 @@ export async function inspectRepository(root = ROOT) {
       failures.push(...inspectSource(await readFile(path, 'utf8'), name));
     }
   }
+  // This no-I/O helper is imported by startup and the migration CLI before build.
+  // Keep it covered by the same SDK/endpoint/transport checks as API sources.
+  try {
+    const source = await readFile(resolve(root, STORAGE_POLICY), 'utf8');
+    sourceCount += 1;
+    failures.push(...inspectSource(source, STORAGE_POLICY));
+  } catch (error) { if (error.code !== 'ENOENT') throw error; }
   for (const path of [resolve(root, 'package.json'), ...(await files(resolve(root, 'apps'))), ...(await files(resolve(root, 'packages')))].filter((path) => basename(path) === 'package.json')) {
     const manifest = JSON.parse(await readFile(path, 'utf8'));
     for (const section of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {

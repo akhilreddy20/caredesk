@@ -1,7 +1,9 @@
 import { Injectable, Logger, type OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { Pool, type PoolClient, type QueryResult, type QueryResultRow } from 'pg';
+import { databaseTarget } from '../../../../scripts/storage-policy.cjs';
 
 @Injectable()
 export class DatabaseService implements OnApplicationShutdown {
@@ -10,11 +12,14 @@ export class DatabaseService implements OnApplicationShutdown {
 
   constructor(config: ConfigService) {
     const caPath = config.get<string>('DATABASE_SSL_CA');
+    const connectionString = config.getOrThrow<string>('DATABASE_URL');
+    const sslMode = config.get<'verify-full' | 'disable'>('DATABASE_SSL_MODE', 'verify-full');
+    databaseTarget(connectionString, sslMode);
     this.pool = new Pool({
-      connectionString: config.getOrThrow<string>('DATABASE_URL'),
-      ssl: config.get<string>('DATABASE_SSL_MODE') === 'disable' ? false : {
+      connectionString,
+      ssl: sslMode === 'disable' ? false : {
         rejectUnauthorized: true,
-        ...(caPath ? { ca: readFileSync(caPath, 'utf8') } : {}),
+        ...(caPath ? { ca: readFileSync(resolve(__dirname, '../../../../', caPath), 'utf8') } : {}),
       },
       max: 10,
       connectionTimeoutMillis: 5000,

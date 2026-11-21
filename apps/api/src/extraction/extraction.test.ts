@@ -130,6 +130,12 @@ describe('local extraction rules, source grounding, and privacy', () => {
     expect(result.reviewReasons).toEqual([]);
     expect(result.data.evidence.find((entry) => entry.field === 'expiry_date')?.quote).toBe('Current policy expiry date: 15/12/2026');
   });
+  it('keeps historical section dates out of the current document until a current heading appears', async () => {
+    const old = await parse('Health insurance policy\nInsured person: Ramesh Kumar\nPrevious policy\nExpiry date: 15/12/2025');
+    expect(old.data.expiry_date).toBeNull(); expect(old.reviewReasons).toContain('unparsed_expiry_date_context');
+    const current = await parse('Health insurance policy\nInsured person: Ramesh Kumar\nPrevious policy\nExpiry date: 15/12/2025\nCurrent policy\nExpiry date: 15/12/2026');
+    expect(current.data.expiry_date).toBe('2026-12-15');
+  });
   it.each(['Coverage start date', 'Policy start date', 'Risk commencement date', 'Valid from'])('reads an explicit %s with separate supporting evidence', async (label) => {
     const result = await parse(health(`${label}: 16/12/2025\nIssue date: 01/12/2025`));
     expect(result.data.coverage_start_date).toBe('2025-12-16');

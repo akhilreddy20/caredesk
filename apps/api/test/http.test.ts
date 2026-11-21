@@ -133,7 +133,7 @@ beforeAll(async () => {
     process.env[key] = value;
   }
   database = new PGlite({ extensions: { vector } });
-  for (const file of ['0001_caredesk_phase1.sql', '0002_processing_actions.sql', '0003_model_free_processing.sql']) {
+  for (const file of ['0001_caredesk_phase1.sql', '0002_processing_actions.sql', '0003_model_free_processing.sql', '0004_local_first_privacy.sql']) {
     const sql = await readFile(new URL(`../../../supabase/migrations/${file}`, import.meta.url), 'utf8');
     await database.exec(`BEGIN;\n${sql}\nCOMMIT;`);
   }
@@ -194,7 +194,8 @@ afterAll(async () => {
 describe('real Nest HTTP application with isolated external services', () => {
   it('serves health, protects private routes, and never exposes stored credentials from getMe', async () => {
     const health = await request(server).get('/health').expect(200);
-    expect(health.body).toEqual({ status: 'ok', phase: 2, processingMode: 'rules', externalAi: false, database: 'ok', redis: 'ok' });
+    expect(health.body).toEqual({ status: 'ok', phase: 2, processingMode: 'rules',
+      externalAi: { configured: false, serverBlocked: false, requiresUserConsent: true, requiresDocumentApproval: true }, database: 'ok', redis: 'ok' });
     expect(health.headers['cache-control']).toBe('no-store');
     await request(server).get('/api/users/me').expect(401);
     await request(server).get('/api/items').expect(401);

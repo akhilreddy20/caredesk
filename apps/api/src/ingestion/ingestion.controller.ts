@@ -13,6 +13,12 @@ export class IngestionController {
   @HttpCode(202)
   syncAll(@CurrentUser() user: AuthenticatedUser) { return this.fullSync.sync(user.id); }
 
+  @Post('documents/:id/reprocess')
+  @HttpCode(202)
+  reprocess(@CurrentUser() user: AuthenticatedUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    return this.fullSync.reprocess(user.id, id, body);
+  }
+
   @Post('sources/:id/sync')
   sync(
     @CurrentUser() user: AuthenticatedUser,

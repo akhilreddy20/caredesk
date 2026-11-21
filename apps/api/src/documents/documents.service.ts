@@ -97,7 +97,7 @@ export class DocumentsService {
       ORDER BY l.relation,l.id`, [itemId, userId]) : { rows: [] as LinkRow[] };
     const overrides = storedFieldsPatchSchema.safeParse(row.manual_overrides);
     return {
-      id: row.id, correctionVersion: row.correction_version, current,
+      id: row.id, contentVersion: row.content_version, correctionVersion: row.correction_version, current,
       item: {
         id: row.id, title: maskSensitiveText(row.title), mimeType: row.mime_type,
         sourceType: row.source_type, externalLink: row.external_link, status: row.status,

@@ -32,7 +32,8 @@ const environment: Record<string, string> = {
   REDIS_URL: 'redis://127.0.0.1:6379', GOOGLE_CLIENT_ID: 'synthetic-phase2.apps.googleusercontent.com',
   GOOGLE_CLIENT_SECRET: 'synthetic-phase2-secret', GOOGLE_REDIRECT_URI: 'http://localhost:3001/api/auth/google/callback',
   JWT_SECRET: randomBytes(48).toString('base64url'), TOKEN_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
-  COOKIE_SECURE: 'false', WORKER_ENABLED: 'false',
+  COOKIE_SECURE: 'false', WORKER_ENABLED: 'false', EXTRACTION_MODE: 'rules', OCR_ENABLED: 'false', LOCAL_ONLY_MODE: 'false',
+  EXTERNAL_AI_API_KEY: '', EXTERNAL_AI_MODEL: '',
 };
 const previous = new Map<string, string | undefined>();
 const jobs = new Map<string, ProcessingJob>();
@@ -86,7 +87,7 @@ const queue = {
 };
 async function account() {
   const subject = randomUUID();
-  const result = await database.query<{ id: string }>('INSERT INTO users(email,google_id,refresh_token_encrypted) VALUES($1,$2,$3) RETURNING id',
+  const result = await database.query<{ id: string }>("INSERT INTO users(email,google_id,refresh_token_encrypted,sender_allowlist) VALUES($1,$2,$3,ARRAY['example.test']) RETURNING id",
     [`${subject}@example.test`, subject, 'synthetic-ciphertext']);
   const id = result.rows[0]!.id;
   return { id, ...await auth.createSession(id) };
@@ -128,7 +129,7 @@ beforeAll(async () => {
   for (const [key, value] of Object.entries(environment)) { previous.set(key, process.env[key]); process.env[key] = value; }
   manifest = JSON.parse(await readFile(new URL('manifest.json', fixtureRoot), 'utf8')) as Manifest;
   database = new PGlite({ extensions: { vector } });
-  for (const file of ['0001_caredesk_phase1.sql', '0002_processing_actions.sql', '0003_model_free_processing.sql']) {
+  for (const file of ['0001_caredesk_phase1.sql', '0002_processing_actions.sql', '0003_model_free_processing.sql', '0004_local_first_privacy.sql']) {
     await database.exec(`BEGIN;\n${await readFile(new URL(`../../../supabase/migrations/${file}`, import.meta.url), 'utf8')}\nCOMMIT;`);
   }
   await database.exec('SET search_path=public,extensions,pg_catalog');
@@ -232,8 +233,8 @@ describe('Phase 2: actual local parsers, HTTP, PostgreSQL, and no AI providers',
     expect((await actionList()).actions.map((action) => action.id)).toEqual(feed.actions.map((action) => action.id));
     const reviewedInventory = await items();
     const report = {
-      mode: 'actual-local-parser-and-manual-review; no AI providers', evaluationDate: manifest.evaluationDate,
-      externalServices: { google: 'fixture adapter', queue: 'in-memory job dispatch', ai: 'removed; unexpected fetch calls rejected', database: 'real PostgreSQL via PGlite' },
+      mode: 'rules-with-explicit-manual-review; OCR deliberately disabled in this integration test', evaluationDate: manifest.evaluationDate,
+      externalServices: { google: 'fixture adapter', queue: 'in-memory job dispatch', ai: 'blocked; unexpected fetch calls rejected', database: 'real PostgreSQL via PGlite' },
       records: records.rows.map((record) => ({ fixture: record.external_id, member: record.name, status: record.status, fields: record.fields })),
       counts: { items: inventory.length, assigned: records.rows.filter((record) => record.member_id).length,
         automaticDone: inventory.filter((item) => item.status === 'done').length,
@@ -241,13 +242,13 @@ describe('Phase 2: actual local parsers, HTTP, PostgreSQL, and no AI providers',
         needsReviewAfter: reviewedInventory.filter((item) => item.status === 'needs_review').length, links: links.rows.length,
         conflicts: links.rows.flatMap((link) => link.conflicts).length, gaps: feed.actions.filter((action) => action.kind === 'missing').length, actions: feed.total },
       actions: feed.actions.map((action) => ({ kind: action.kind, severity: action.severity, title: action.title, detail: action.detail, suggestedNextStep: action.suggestedNextStep, dueDate: action.dueDate, hindi: action.translations.hi })),
-      accuracyReport: 'Run pnpm eval:extraction for measured local-parser field accuracy; human corrections are not scored as extraction.', failures: [],
-      expectedReviewCases: ['blurry-warranty: no automated image reading', 'renewal-self-unpaid: historical expiry does not establish a current expiry'], manualReviews: 2, outboundAiCalls: externalCalls.length,
+      accuracyReport: 'Run pnpm eval:caredesk for the actual three-mode comparison; human corrections are not scored as extraction.', failures: [],
+      expectedReviewCases: ['blurry-warranty: OCR deliberately disabled in this integration test', 'renewal-self-unpaid: historical expiry does not establish a current expiry'], manualReviews: 2, outboundAiCalls: externalCalls.length,
     };
     const reportUrl = new URL('../../../.artifacts/phase2-demo-report.json', import.meta.url);
     await mkdir(fileURLToPath(new URL('.', reportUrl)), { recursive: true });
     await writeFile(reportUrl, JSON.stringify(report, null, 2) + '\n');
-    console.log('Model-free synthetic demo:', JSON.stringify(report.counts), 'Two records explicitly reviewed; zero outbound AI requests.');
+    console.log('Local-first synthetic demo:', JSON.stringify(report.counts), 'Two records explicitly reviewed; zero outbound AI requests.');
   });
 
   it('preserves corrections through modified-source reprocessing and protects other accounts', async () => {
@@ -268,9 +269,9 @@ describe('Phase 2: actual local parsers, HTTP, PostgreSQL, and no AI providers',
     expect(await startSync()).toMatchObject({ enqueued: 1, unchanged: 7 });
     await drain();
     const after = await request(server).get(`/api/documents/${dad.id}`).set(headers()).expect(200);
-    expect(after.body).toMatchObject({ correctionVersion: 2, extraction: { fields: { expiry_date: '2026-12-20' }, manuallyCorrectedFields: ['expiry_date'] } });
+    expect(after.body).toMatchObject({ correctionVersion: 3, extraction: { fields: { expiry_date: '2026-12-20' }, manuallyCorrectedFields: ['expiry_date'] } });
     expect(after.body.item.reviewReasons).toContain('source_changed_after_manual_review');
-    await request(server).patch(`/api/documents/${dad.id}/fields`).set(headers()).set('If-Match', '"2"').send({ reviewed: true }).expect(200);
+    await request(server).patch(`/api/documents/${dad.id}/fields`).set(headers()).set('If-Match', '"3"').send({ reviewed: true }).expect(200);
     const origins = await database.query<{ origin: string }>('SELECT origin FROM chunks WHERE item_id=$1', [dad.id]);
     expect(origins.rows.every((chunk) => chunk.origin === 'correction')).toBe(true);
     const search = await request(server).get('/api/search/ask').query({ q: 'Star Health expiry' }).set(headers()).expect(200);
@@ -298,7 +299,7 @@ describe('Phase 2: actual local parsers, HTTP, PostgreSQL, and no AI providers',
     modified.set('blurry-warranty', '2026-11-21T13:00:00.000Z');
     await startSync(); await drain();
     const current = await request(server).get(`/api/documents/${scan.id}`).set(headers()).expect(200);
-    expect(current.headers.etag).toBe('"1"');
+    expect(current.headers.etag).toBe('"2"');
     await request(server).patch(`/api/documents/${scan.id}/fields`).set(headers()).set('If-Match', original.headers.etag)
       .send({ reviewed: true, doc_type: 'other', person_name: 'Akhil' }).expect(409);
     const unchanged = await request(server).get(`/api/documents/${scan.id}`).set(headers()).expect(200);
@@ -306,6 +307,98 @@ describe('Phase 2: actual local parsers, HTTP, PostgreSQL, and no AI providers',
     expect(unchanged.body.extraction.fields.person_name).toBeNull();
     await request(server).patch(`/api/documents/${scan.id}/fields`).set(headers()).set('If-Match', current.headers.etag)
       .send({ reviewed: true, doc_type: 'other', person_name: 'Akhil' }).expect(200);
+    expect(externalCalls).toEqual([]);
+  });
+
+  it('exposes truthful privacy defaults and validates settings with authentication and CSRF', async () => {
+    await request(server).get('/api/privacy/settings').expect(401);
+    const defaults = await request(server).get('/api/privacy/settings').set(headers()).expect(200);
+    expect(defaults.body).toMatchObject({ extractionMode: 'rules', localOnly: true, allowExternalAi: false,
+      externalAiEffective: false, externalConfigured: false, storageMode: 'local', senderAllowlist: ['example.test'] });
+    expect(JSON.stringify(defaults.body)).not.toContain(environment.JWT_SECRET);
+    expect(defaults.body.disclosures.outbound.join(' ')).toContain('Google');
+    await request(server).patch('/api/privacy/settings').set('Cookie', headers().Cookie)
+      .send({ localOnly: false }).expect(403);
+    await request(server).patch('/api/privacy/settings').set(headers()).send({ allowExternalAi: true }).expect(400);
+    await request(server).patch('/api/privacy/settings').set(headers()).send({ senderAllowlist: ['*.example.test'] }).expect(400);
+    await request(server).patch('/api/privacy/settings').set(headers()).send({ localOnly: false, allowExternalAi: true, externalAiEffective: true }).expect(400);
+    const updated = await request(server).patch('/api/privacy/settings').set(headers())
+      .send({ localOnly: false, allowExternalAi: true }).expect(200);
+    expect(updated.body).toMatchObject({ localOnly: false, allowExternalAi: true, externalAiEffective: false });
+    const local = await request(server).patch('/api/privacy/settings').set(headers()).send({ localOnly: true }).expect(200);
+    expect(local.body).toMatchObject({ localOnly: true, allowExternalAi: false, externalAiEffective: false });
+    expect((await request(server).get('/api/privacy/audit').set(headers()).expect(200)).body).toEqual({ entries: [] });
+    expect(externalCalls).toEqual([]);
+  });
+
+  it('uses sender allow-lists for triage and permits an explicit revision-bound retry after settings change', async () => {
+    await request(server).patch('/api/privacy/settings').set(headers()).send({ senderAllowlist: [] }).expect(200);
+    await startSync(); await drain();
+    const receipt = (await items()).find((item) => item.externalId === 'receipt-dad')!;
+    expect(receipt).toMatchObject({ status: 'needs_review', reviewReasons: expect.arrayContaining(['sender_not_allowlisted']) });
+    expect((await actionList()).actions.some((action) => action.kind === 'missing')).toBe(false);
+    const state = (await request(server).get(`/api/privacy/documents/${receipt.id}`).set(headers()).expect(200)).body;
+    const stranger = await account();
+    await request(server).get(`/api/privacy/documents/${receipt.id}`).set(headers(stranger)).expect(404);
+    await request(server).post(`/api/documents/${receipt.id}/reprocess`).set(headers(stranger))
+      .send({ contentVersion: state.contentVersion, correctionVersion: state.correctionVersion }).expect(404);
+    await request(server).patch('/api/privacy/settings').set(headers()).send({ senderAllowlist: ['example.test'] }).expect(200);
+    await request(server).post(`/api/documents/${receipt.id}/reprocess`).set(headers())
+      .send({ contentVersion: 'obsolete', correctionVersion: state.correctionVersion }).expect(409);
+    await request(server).post(`/api/documents/${receipt.id}/reprocess`).set(headers())
+      .send({ contentVersion: state.contentVersion, correctionVersion: state.correctionVersion }).expect(202);
+    await request(server).post(`/api/documents/${receipt.id}/reprocess`).set(headers())
+      .send({ contentVersion: state.contentVersion, correctionVersion: state.correctionVersion }).expect(409);
+    await drain();
+    expect((await items()).find((item) => item.id === receipt.id)).toMatchObject({ status: 'done', reviewReasons: [] });
+    const refreshed = await request(server).get(`/api/documents/${receipt.id}`).set(headers()).expect(200);
+    expect(refreshed.body.correctionVersion).toBe(state.correctionVersion + 1);
+    await request(server).patch(`/api/documents/${receipt.id}/fields`).set(headers()).set('If-Match', `"${state.correctionVersion}"`)
+      .send({ reviewed: true }).expect(409);
+    expect(externalCalls).toEqual([]);
+  });
+
+  it('renders English/Hindi template drafts locally and refuses unapproved polishing', async () => {
+    await startSync(); await drain();
+    const receipt = (await items()).find((item) => item.externalId === 'receipt-dad')!;
+    let draft: { contentVersion: string; correctionVersion: number } | undefined;
+    for (const kind of ['renewal_email', 'checklist', 'parent_message']) for (const language of ['en', 'hi']) {
+      const response = await request(server).get(`/api/documents/${receipt.id}/drafts?kind=${kind}&language=${language}`).set(headers()).expect(200);
+      expect(response.body).toMatchObject({ generation: 'template', kind, language, sourceItemIds: [receipt.id] });
+      expect(response.body.text).toContain('18,000');
+      expect(response.body.text).toContain('••••4321');
+      expect(response.body).not.toHaveProperty('protectedValues');
+      draft = response.body;
+    }
+    await request(server).get(`/api/documents/${receipt.id}/drafts?kind=send_email`).set(headers()).expect(400);
+    const stranger = await account();
+    await request(server).get(`/api/documents/${receipt.id}/drafts`).set(headers(stranger)).expect(404);
+    await request(server).post(`/api/documents/${receipt.id}/drafts/polish`).set(headers())
+      .send({ kind: 'renewal_email', language: 'en', contentVersion: draft!.contentVersion, correctionVersion: draft!.correctionVersion }).expect(403);
+    await request(server).post('/api/privacy/approvals').set(headers())
+      .send({ itemId: receipt.id, purpose: 'draft_polish', contentVersion: draft!.contentVersion, correctionVersion: draft!.correctionVersion }).expect(403);
+    expect((await request(server).get('/api/privacy/audit').set(headers()).expect(200)).body.entries).toEqual([]);
+    expect(externalCalls).toEqual([]);
+  });
+
+  it('does not reuse a previous human confirmation for newly extracted fields', async () => {
+    await startSync(); await drain();
+    const dad = (await items()).find((item) => item.externalId === 'health-dad')!;
+    const first = await request(server).get(`/api/documents/${dad.id}`).set(headers()).expect(200);
+    const confirmed = await request(server).patch(`/api/documents/${dad.id}/fields`).set(headers()).set('If-Match', first.headers.etag)
+      .send({ reviewed: true }).expect(200);
+    expect(confirmed.body.extraction.fields.confidence).toBe(1);
+    expect(confirmed.body.item.status).toBe('done');
+    await request(server).post(`/api/documents/${dad.id}/reprocess`).set(headers())
+      .send({ contentVersion: confirmed.body.contentVersion, correctionVersion: confirmed.body.correctionVersion }).expect(202);
+    await drain();
+    const reprocessed = await request(server).get(`/api/documents/${dad.id}`).set(headers()).expect(200);
+    expect(reprocessed.body.item.status).toBe('needs_review');
+    expect(reprocessed.body.item.reviewReasons).toContain('manual_review_needs_reconfirmation');
+    expect(reprocessed.body.extraction.fields.confidence).toBeLessThan(1);
+    expect(reprocessed.body.extraction.manuallyCorrectedFields).not.toContain('confidence');
+    await request(server).patch(`/api/documents/${dad.id}/fields`).set(headers()).set('If-Match', reprocessed.headers.etag)
+      .send({ reviewed: true }).expect(200);
     expect(externalCalls).toEqual([]);
   });
 

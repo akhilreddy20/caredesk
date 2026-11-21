@@ -13,9 +13,11 @@ import { SyncService } from './sync.service';
 import { ProcessingService } from './processing.service';
 import { WorkerService } from './worker.service';
 import { RecoveryService } from './recovery.service';
+import { PrivacyModule } from '../privacy/privacy.module';
+import { TriageModule } from '../triage/triage.module';
 
 @Module({
-  imports: [SourcesModule, DriveModule, GmailModule, FamilyModule, ExtractionModule, LinkingModule, ActionsModule],
+  imports: [SourcesModule, DriveModule, GmailModule, FamilyModule, ExtractionModule, LinkingModule, ActionsModule, PrivacyModule, TriageModule],
   controllers: [IngestionController],
   providers: [IngestionService, RecordStoreService, SyncService, ProcessingService, RecoveryService, WorkerService],
   exports: [IngestionService, RecordStoreService, ProcessingService, SyncService],

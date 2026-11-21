@@ -1,19 +1,17 @@
 import { ConflictException, Inject, Injectable, InternalServerErrorException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { Item, ItemsResponse, ItemStatus, Source, SourceType, SyncResponse } from '@caredesk/shared';
 import { DatabaseService } from '../common/database.service';
 import { maskSensitiveText } from '../common/privacy';
+import { contentVersion, type InventoryRecord } from '../common/source-version';
+export { contentVersion, type InventoryRecord } from '../common/source-version';
 import { DriveService } from '../drive/drive.service';
 import { GmailService } from '../gmail/gmail.service';
 import { sourceConfigurationKey, sourceFromRow, SourcesService, type SourceRow } from '../sources/sources.service';
 import type { ItemsQueryDto } from './ingestion.dto';
 import { decodeSyncCursor, encodeSyncCursor } from './sync-cursor';
 
-export interface InventoryRecord {
-  externalId: string; title: string; mimeType: string; externalLink: string; modifiedAt: string | null;
-}
 export interface ItemRow {
   id: string; user_id: string; source_id: string; external_id: string; source_type: SourceType;
   title: string; mime_type: string; status: ItemStatus; external_link: string;
@@ -33,9 +31,6 @@ export function itemFromRow(row: ItemRow): Item {
     processedAt: row.processed_at ? timestamp(row.processed_at) : null,
   };
 }
-export function contentVersion(sourceType: SourceType, record: InventoryRecord): string {
-  return createHash('sha256').update(JSON.stringify([sourceType, record.externalId, record.modifiedAt, record.title, record.mimeType])).digest('hex');
-}
 
 @Injectable()
 export class IngestionService {
@@ -51,7 +46,10 @@ export class IngestionService {
     if (source.type === 'drive') {
       const page = await this.drive.listFiles(userId, { folderId: source.config.folderId, ...(pageToken ? { pageToken } : {}) });
       return { records: page.files.map((file) => ({ externalId: file.id, title: file.name, mimeType: file.mimeType,
-        externalLink: file.webViewLink, modifiedAt: file.modifiedTime })), ...(page.nextPageToken ? { nextPageToken: page.nextPageToken } : {}) };
+        externalLink: file.webViewLink, modifiedAt: file.modifiedTime,
+        ...(file.version !== undefined ? { sourceVersion: file.version } : {}),
+        ...(file.md5Checksum !== undefined ? { contentChecksum: file.md5Checksum } : {}),
+      })), ...(page.nextPageToken ? { nextPageToken: page.nextPageToken } : {}) };
     }
     const page = await this.gmail.previewMessages(userId, {
       query: source.config.query, ...(source.config.labelId ? { labelId: source.config.labelId } : {}), ...(pageToken ? { pageToken } : {}),

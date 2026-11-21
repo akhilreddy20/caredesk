@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { extractionOutputSchema, type ExtractionOutput, type SourceType } from '@caredesk/shared';
 import { DatabaseService } from '../common/database.service';
 import type { ProcessingJob } from '../common/queue.service';
@@ -10,6 +11,8 @@ import { LinkingService } from '../linking/linking.service';
 import { ActionsService } from '../actions/actions.service';
 import { readDriveContent } from './content-reader';
 import { mergeManualOverrides, RecordStoreService } from './record-store.service';
+import { PrivacyService } from '../privacy/privacy.service';
+import { TriageService } from '../triage/triage.service';
 
 interface WorkItem {
   id: string; source_type: SourceType; external_id: string; mime_type: string; title: string;
@@ -28,6 +31,9 @@ export class ProcessingService {
     @Inject(RecordStoreService) private readonly records: RecordStoreService,
     @Inject(LinkingService) private readonly linking: LinkingService,
     @Inject(ActionsService) private readonly actions: ActionsService,
+    @Inject(PrivacyService) private readonly privacy: PrivacyService,
+    @Inject(TriageService) private readonly triage: TriageService,
+    @Inject(ConfigService) private readonly config: ConfigService,
   ) {}
 
   async processItem(job: ProcessingJob, terminalAttempt = false): Promise<ProcessingResult> {
@@ -54,36 +60,49 @@ export class ProcessingService {
       let sourceText = '';
       let email: { excerpt: string; sender: string; date: string | null } | undefined;
       let readWarnings: string[] = [];
+      const context = { userId: job.userId, itemId: item.id, contentVersion: job.version, correctionVersion: item.correction_version };
+      const knownNames = await this.privacy.getKnownNames(job.userId);
       let extracted: Awaited<ReturnType<ExtractionService['extract']>>;
       if (item.source_type === 'gmail') {
-        const message = await this.gmail.fetchMessageText(job.userId, item.external_id);
+        const message = await this.gmail.fetchMessageText(job.userId, item.external_id, job.version);
         sourceText = message.text;
         email = { excerpt: redactSensitiveText(message.text).slice(0, 1500), sender: message.sender, date: message.date };
+        const triage = await this.triage.classify(job.userId, { sourceType: 'gmail', title: message.subject || item.title,
+          sender: message.sender, text: message.text });
+        readWarnings.push(...triage.reviewReasons);
         stage = 'extract';
         extracted = await this.extraction.extract({ kind: 'text', sourceType: 'gmail', title: item.title,
-          mimeType: 'message/rfc822', text: `Subject: ${message.subject || item.title}\nFrom: ${message.sender}\nDate: ${message.date ?? 'not stated'}\n\n${message.text}` });
+          mimeType: 'message/rfc822', context, knownNames, sender: message.sender,
+          text: `Subject: ${message.subject || item.title}\nFrom: ${message.sender}\nDate: ${message.date ?? 'not stated'}\n\n${message.text}` });
         // Full text remains local to this stack frame. RecordStore accepts only the
         // excerpt for Gmail, even if a future caller accidentally passes sourceText.
       } else {
-        // Images cannot be read in the model-free pipeline. Metadata and the
-        // Drive link are sufficient to create a manual-review record.
-        const bytes = ['image/jpeg', 'image/png'].includes(item.mime_type)
-          ? Buffer.alloc(0) : await this.drive.downloadFile(job.userId, item.external_id);
+        // OCR is entirely local. Bytes exist only while reading this job and are
+        // never included in an external AI request, queue payload, or database.
+        const bytes = ['image/jpeg', 'image/png'].includes(item.mime_type) && !this.config.get<boolean>('OCR_ENABLED', true)
+          ? Buffer.alloc(0) : await this.drive.downloadFile(job.userId, item.external_id, job.version);
         stage = 'read';
         const read = await readDriveContent(bytes, item.mime_type, item.title);
         sourceText = read.sourceText;
         readWarnings = read.reviewReasons;
         stage = 'extract';
-        extracted = await this.extraction.extract(read.input);
+        extracted = await this.extraction.extract({ ...read.input, context, knownNames });
+        if (extracted.sourceText !== undefined) sourceText = extracted.sourceText;
       }
-      const overrides = item.manual_overrides ?? {};
+      // Human confirmation applies to the extraction that was reviewed, not to
+      // new output from a different mode or retry. Keep explicit field corrections
+      // while requiring a fresh confirmation for automatically replaced records.
+      const { confidence: _previousHumanConfidence, ...overrides } = item.manual_overrides ?? {};
+      const previousManualReview = Object.keys(item.manual_overrides ?? {}).length > 0;
       const fields = mergeManualOverrides(extractionOutputSchema.parse(extracted.data), overrides);
       stage = 'store';
       const saved = await this.records.persist({
         userId: job.userId, itemId: item.id, contentVersion: job.version, correctionVersion: item.correction_version,
         fields, reviewReasons: [...extracted.reviewReasons.filter((reason) => !['low_confidence', 'missing_expiry_date', 'date_order_conflict'].includes(reason)), ...readWarnings,
           ...(Object.keys(overrides).length > 0 && item.processed_version !== null && item.processed_version !== item.content_version
-            ? ['source_changed_after_manual_review'] : [])], sourceType: item.source_type,
+            ? ['source_changed_after_manual_review'] : []),
+          ...(previousManualReview ? ['manual_review_needs_reconfirmation'] : []),
+          ...item.review_reasons.filter((reason) => ['source_changed_after_manual_review', 'manual_review_needs_reconfirmation'].includes(reason))], sourceType: item.source_type,
         sourceText: item.source_type === 'drive' ? sourceText : undefined, manualOverrides: overrides, ...(email ? { email } : {}),
       });
       if (!saved) {

@@ -1,10 +1,11 @@
-import { Inject, Injectable, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { gmail as createGmailClient, type gmail_v1 } from 'googleapis/build/src/apis/gmail';
 import type { GmailLabel, GmailMessagePreview } from '@caredesk/shared';
 import { AuthService } from '../auth/auth.service';
 import { DatabaseService } from '../common/database.service';
 import { maskSensitiveText } from '../common/privacy';
+import { contentVersion } from '../common/source-version';
 import { googleError } from '../drive/google-error';
 import type { GmailPreviewQueryDto } from './gmail.dto';
 import { collectMimeParts, decodeMimeHeader, decodeTextPart, htmlToPlainText, type AttachmentMetadata } from './mime';
@@ -13,17 +14,22 @@ function header(message: gmail_v1.Schema$Message, name: string): string {
   return decodeMimeHeader(message.payload?.headers?.find((entry) => entry.name?.toLowerCase() === name)?.value ?? '');
 }
 
+function messageTimestamp(message: gmail_v1.Schema$Message): string | null {
+  const internalDate = Number(message.internalDate);
+  if (!Number.isFinite(internalDate) || internalDate <= 0) return null;
+  const timestamp = new Date(internalDate);
+  return Number.isNaN(timestamp.getTime()) ? null : timestamp.toISOString();
+}
+
 export function messagePreview(message: gmail_v1.Schema$Message, accountEmail: string): GmailMessagePreview {
   if (!message.id) throw new NotFoundException('Google returned a message without an identifier.');
-  const internalDate = Number(message.internalDate);
-  const timestamp = Number.isFinite(internalDate) && internalDate > 0 ? new Date(internalDate) : null;
   const threadId = message.threadId ?? message.id;
   return {
     id: message.id,
     threadId,
     title: maskSensitiveText(header(message, 'subject') || '(No subject)'),
     from: maskSensitiveText(header(message, 'from')),
-    receivedAt: timestamp && !Number.isNaN(timestamp.getTime()) ? timestamp.toISOString() : null,
+    receivedAt: messageTimestamp(message),
     externalLink: `https://mail.google.com/mail/?authuser=${encodeURIComponent(accountEmail)}#all/${encodeURIComponent(threadId)}`,
   };
 }
@@ -103,7 +109,7 @@ export class GmailService {
   }
 
   /** Internal-only hook: full text is transient and is never written to the database or a queue. */
-  async fetchMessageText(userId: string, messageId: string): Promise<{
+  async fetchMessageText(userId: string, messageId: string, expectedVersion?: string): Promise<{
     messageId: string;
     text: string;
     sender: string;
@@ -115,12 +121,23 @@ export class GmailService {
       const maxBytes = this.config.get<number>('GOOGLE_DOWNLOAD_MAX_BYTES', 20 * 1024 * 1024);
       const gmail = createGmailClient({ version: 'v1', auth: await this.auth.getGoogleClient(userId) });
       const metadata = await gmail.users.messages.get({
-        userId: 'me', id: messageId, format: 'minimal', fields: 'sizeEstimate',
+        userId: 'me', id: messageId, format: 'minimal', fields: 'id,sizeEstimate',
       }, { timeout: 20_000 });
       if ((metadata.data.sizeEstimate ?? 0) > maxBytes) throw new PayloadTooLargeException('Message exceeds the read size limit.');
+      if (metadata.data.id != null && metadata.data.id !== messageId) throw new ConflictException('Google returned a different message. Retry sync.');
       const { data } = await gmail.users.messages.get({
         userId: 'me', id: messageId, format: 'full', fields: 'id,internalDate,payload',
       }, { timeout: 20_000, maxContentLength: maxBytes * 2 });
+      if (data.id !== messageId) throw new ConflictException('Google returned a different message. Retry sync.');
+      const receivedAt = messageTimestamp(data);
+      if (expectedVersion !== undefined) {
+        const version = contentVersion('gmail', { externalId: messageId,
+          title: maskSensitiveText(header(data, 'subject') || '(No subject)'), mimeType: 'message/rfc822',
+          modifiedAt: receivedAt, externalLink: '' });
+        if (!receivedAt || version !== expectedVersion) {
+          throw new ConflictException('The Gmail message no longer matches its inventory. Sync and review the current revision before processing.');
+        }
+      }
       const { textParts, attachments } = collectMimeParts(data.payload);
       const plainParts = textParts.filter((part) => part.mimeType === 'text/plain');
       const selected = plainParts.length ? plainParts : textParts.filter((part) => part.mimeType === 'text/html');
@@ -147,8 +164,7 @@ export class GmailService {
         text: text.join('\n\n'),
         sender: maskSensitiveText(header(data, 'from')),
         subject: maskSensitiveText(header(data, 'subject')),
-        date: data.internalDate && Number.isFinite(Number(data.internalDate))
-          ? new Date(Number(data.internalDate)).toISOString() : null,
+        date: receivedAt,
         attachments: attachments.map((attachment) => ({ ...attachment, filename: maskSensitiveText(attachment.filename) })),
       };
     } catch (error) { throw googleError(error, 'Gmail'); }

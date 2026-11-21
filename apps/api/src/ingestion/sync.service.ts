@@ -1,4 +1,5 @@
-import { BadRequestException, HttpException, Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { z } from 'zod';
 import { DatabaseService } from '../common/database.service';
 import { QueueService } from '../common/queue.service';
 import { SourcesService } from '../sources/sources.service';
@@ -15,6 +16,11 @@ export interface FullSyncResponse {
   errors: { sourceId?: string; itemId?: string; reason: string }[];
 }
 
+const reprocessSchema = z.object({
+  contentVersion: z.string().min(1).max(1024),
+  correctionVersion: z.number().int().nonnegative().max(2147483647),
+}).strict();
+
 @Injectable()
 export class SyncService {
   constructor(
@@ -26,6 +32,37 @@ export class SyncService {
     @Inject(LinkingService) private readonly linking: LinkingService,
     @Inject(ActionsService) private readonly actions: ActionsService,
   ) {}
+
+  /** An explicit retry permits a new extractor mode/approval on an unchanged source. */
+  async reprocess(userId: string, itemId: string, input: unknown) {
+    const parsed = reprocessSchema.safeParse(input);
+    if (!parsed.success) throw new BadRequestException('Provide the current contentVersion and correctionVersion.');
+    if (!await this.queue.isReady()) throw new ServiceUnavailableException('Redis is unavailable. Start Redis and retry.');
+    const version = parsed.data;
+    await this.db.withTransaction(async (client) => {
+      const selected = await client.query<{ content_version: string; correction_version: number; status: string; in_scope: boolean }>(
+        'SELECT content_version,correction_version,status,in_scope FROM items WHERE id=$1 AND user_id=$2 FOR UPDATE', [itemId, userId]);
+      const row = selected.rows[0];
+      if (!row) throw new NotFoundException('Document not found');
+      if (!row.in_scope || row.content_version !== version.contentVersion || row.correction_version !== version.correctionVersion
+        || ['pending', 'processing'].includes(row.status)) {
+        throw new ConflictException('The document changed or is already queued. Reload it before retrying.');
+      }
+      // Preserve corrections. The durable request is recovered even if enqueue fails.
+      await client.query(`UPDATE items SET processed_version=NULL,requested_version=content_version,
+        queued_version=NULL,status='pending',failure_reason=NULL WHERE id=$1 AND user_id=$2`, [itemId, userId]);
+    });
+    try {
+      const jobId = await this.queue.enqueue({ userId, itemId, version: version.contentVersion });
+      await this.db.query(`UPDATE items SET queued_version=$3 WHERE id=$1 AND user_id=$2 AND content_version=$3 AND in_scope`,
+        [itemId, userId, version.contentVersion]);
+      return { itemId, jobId, status: 'pending' as const };
+    } catch {
+      await this.db.query(`UPDATE items SET failure_reason='Waiting for Redis; automatic recovery will retry delivery.'
+        WHERE id=$1 AND user_id=$2 AND content_version=$3 AND status='pending'`, [itemId, userId, version.contentVersion]);
+      throw new ServiceUnavailableException('Retry was saved. Waiting for Redis; automatic recovery will retry delivery.');
+    }
+  }
 
   async sync(userId: string): Promise<FullSyncResponse> {
     if (!await this.queue.isReady()) throw new ServiceUnavailableException('Redis is unavailable. Start Redis and retry sync.');

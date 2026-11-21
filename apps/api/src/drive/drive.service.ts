@@ -1,9 +1,11 @@
-import { BadRequestException, Inject, Injectable, PayloadTooLargeException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, PayloadTooLargeException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { createHash } from 'node:crypto';
 import { drive as createDriveClient, type drive_v3 } from 'googleapis/build/src/apis/drive';
 import type { DriveFile, DriveFolder } from '@caredesk/shared';
 import { AuthService } from '../auth/auth.service';
 import { maskSensitiveText } from '../common/privacy';
+import { contentVersion } from '../common/source-version';
 import type { DriveFilesQueryDto, FolderQueryDto } from './drive.dto';
 import { googleError } from './google-error';
 
@@ -36,13 +38,28 @@ function folderFromGoogle(file: drive_v3.Schema$File): DriveFolder {
 
 function fileFromGoogle(file: drive_v3.Schema$File): DriveFile {
   if (!file.id || !file.mimeType) throw new BadRequestException('Google returned incomplete file metadata.');
+  if (file.version != null && !/^\d{1,30}$/.test(file.version)) throw new BadRequestException('Google returned an invalid file revision.');
+  if (file.md5Checksum != null && !/^[a-f0-9]{32}$/i.test(file.md5Checksum)) throw new BadRequestException('Google returned an invalid file checksum.');
   return {
     id: file.id,
     name: maskSensitiveText(file.name ?? 'Untitled document'),
     mimeType: file.mimeType,
     modifiedTime: file.modifiedTime ?? null,
     webViewLink: `https://drive.google.com/file/d/${encodeURIComponent(file.id)}/view`,
+    ...(file.version != null ? { version: file.version } : {}),
+    ...(file.md5Checksum != null ? { md5Checksum: file.md5Checksum.toLowerCase() } : {}),
   };
+}
+
+function metadataVersion(file: drive_v3.Schema$File, requestedId: string): string {
+  const canonical = fileFromGoogle(file);
+  if (canonical.id !== requestedId) throw new ConflictException('Google returned a different document. Sync again before processing.');
+  return contentVersion('drive', {
+    externalId: canonical.id, title: canonical.name, mimeType: canonical.mimeType,
+    modifiedAt: canonical.modifiedTime, externalLink: canonical.webViewLink,
+    ...(canonical.version !== undefined ? { sourceVersion: canonical.version } : {}),
+    ...(canonical.md5Checksum !== undefined ? { contentChecksum: canonical.md5Checksum } : {}),
+  });
 }
 
 @Injectable()
@@ -93,7 +110,7 @@ export class DriveService {
         spaces: 'drive',
         pageSize: 50,
         orderBy: 'modifiedTime desc,name',
-        fields: 'nextPageToken,files(id,name,mimeType,modifiedTime)',
+        fields: 'nextPageToken,files(id,name,mimeType,modifiedTime,version,md5Checksum)',
         supportsAllDrives: true,
         includeItemsFromAllDrives: true,
         ...(options.pageToken ? { pageToken: options.pageToken } : {}),
@@ -105,21 +122,27 @@ export class DriveService {
     } catch (error) { throw googleError(error, 'Drive'); }
   }
 
-  /** Internal future ingestion hook. Bytes exist only in memory and are never written to disk. */
-  async downloadFile(userId: string, fileId: string): Promise<Buffer> {
+  /** Bytes stay in memory and are released only after source revision/checksum checks. */
+  async downloadFile(userId: string, fileId: string, expectedVersion?: string): Promise<Buffer> {
     try {
       const maxBytes = this.config.get<number>('GOOGLE_DOWNLOAD_MAX_BYTES', 20 * 1024 * 1024);
       const drive = createDriveClient({ version: 'v3', auth: await this.auth.getGoogleClient(userId) });
-      const metadata = await drive.files.get({
-        fileId, fields: 'mimeType,size,capabilities(canDownload),trashed', supportsAllDrives: true,
-      }, { timeout: 20_000 });
-      if (metadata.data.trashed || !SUPPORTED_DRIVE_MIME_TYPES.some((type) => type === metadata.data.mimeType)) {
-        throw new BadRequestException('This file type is not supported for CareDesk.');
+      const readMetadata = async (): Promise<drive_v3.Schema$File> => {
+        const { data } = await drive.files.get({
+          fileId, fields: 'id,name,mimeType,modifiedTime,version,md5Checksum,size,capabilities(canDownload),trashed', supportsAllDrives: true,
+        }, { timeout: 20_000 });
+        if (data.trashed || !SUPPORTED_DRIVE_MIME_TYPES.some((type) => type === data.mimeType)) {
+          throw new BadRequestException('This file type is not supported for CareDesk.');
+        }
+        if (data.capabilities?.canDownload === false) throw new BadRequestException('The file owner has disabled downloading this document.');
+        if (Number(data.size ?? 0) > maxBytes) throw new PayloadTooLargeException('Document exceeds the download size limit.');
+        return data;
+      };
+      const before = await readMetadata();
+      const beforeVersion = metadataVersion(before, fileId);
+      if (expectedVersion !== undefined && beforeVersion !== expectedVersion) {
+        throw new ConflictException('The Drive document changed after inventory. Sync and review the current revision before processing.');
       }
-      if (metadata.data.capabilities?.canDownload === false) {
-        throw new BadRequestException('The file owner has disabled downloading this document.');
-      }
-      if (Number(metadata.data.size ?? 0) > maxBytes) throw new PayloadTooLargeException('Document exceeds the download size limit.');
       const response = await drive.files.get({ fileId, alt: 'media', supportsAllDrives: true }, {
         responseType: 'stream', timeout: 30_000,
       });
@@ -135,7 +158,20 @@ export class DriveService {
           if (length > maxBytes) throw new PayloadTooLargeException('Document exceeds the download size limit.');
           chunks.push(buffer);
         }
-        return Buffer.concat(chunks, length);
+        const bytes = Buffer.concat(chunks, length);
+        const after = await readMetadata();
+        const afterVersion = metadataVersion(after, fileId);
+        if (beforeVersion !== afterVersion || (expectedVersion !== undefined && afterVersion !== expectedVersion)) {
+          throw new ConflictException('The Drive document changed during download. Sync and review the current revision before processing.');
+        }
+        if ((before.size != null && Number(before.size) !== bytes.length) || (after.size != null && Number(after.size) !== bytes.length)) {
+          throw new ConflictException('The downloaded document size did not match its source revision. Retry sync.');
+        }
+        const digest = createHash('md5').update(bytes).digest('hex');
+        if ((before.md5Checksum && before.md5Checksum.toLowerCase() !== digest) || (after.md5Checksum && after.md5Checksum.toLowerCase() !== digest)) {
+          throw new ConflictException('The downloaded document did not match its source checksum. Retry sync.');
+        }
+        return bytes;
       } finally {
         response.data.destroy();
       }

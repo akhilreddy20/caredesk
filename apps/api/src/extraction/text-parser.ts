@@ -23,6 +23,21 @@ const DOC_RULES: [DocType, RegExp][] = [
 
 function cleanValue(value: string): string { return value.replace(/\s+/gu, ' ').trim(); }
 
+/** A historical section heading scopes the following date labels until an explicit current section. */
+export function currentDateLines(lines: readonly string[]): string[] {
+  const result: string[] = [];
+  let historical = false;
+  for (const line of lines) {
+    if (/^(?:(?:previous|old|earlier|expired|historical|prior|past)(?:\s+(?:policy|coverage|cover|period|record|insurance|details)){1,4}|(?:पिछली|पुरानी)\s+(?:पॉलिसी|बीमा)(?:\s+जानकारी)?)\s*[:：-]?$/iu.test(line)) {
+      historical = true; continue;
+    }
+    if (/^(?:(?:current|new|renewed|latest)(?:\s+(?:policy|coverage|cover|period|record|insurance|details)){1,4}|(?:वर्तमान|नई)\s+(?:पॉलिसी|बीमा)(?:\s+जानकारी)?)\s*[:：-]?$/iu.test(line) ||
+      /^(?:current|new)\s+(?:policy\s+)?(?:expiry|issue|coverage|valid|payment|due)\b/iu.test(line)) historical = false;
+    if (!historical) result.push(line);
+  }
+  return result;
+}
+
 /** Only explicit labels are read. Email Date/From headers are never issue/person fields. */
 function labelled(lines: string[], pattern: RegExp): Labelled[] {
   const found: Labelled[] = [];
@@ -127,8 +142,9 @@ export function parseDocumentText(text: string): { data: ExtractionOutput; revie
   });
 
   const illustrative = lines.some((line) => /^(?:for example|example|sample|specimen|illustration|illustrative example|उदाहरण|नमूना)\s*[:：-]?\s*$/iu.test(line));
+  const dateLines = currentDateLines(lines);
   const date = (field: 'issue_date' | 'expiry_date' | 'due_date' | 'coverage_start_date', pattern: RegExp) => {
-    const values = labelled(lines, pattern);
+    const values = labelled(dateLines, pattern);
     const anywhere = new RegExp(pattern.source.replace(/^\^/u, ''), pattern.flags);
     // A label embedded in a historical, example, or negated sentence cannot
     // establish the current document's date. A separate, explicit current label

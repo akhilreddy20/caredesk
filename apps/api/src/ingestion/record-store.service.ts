@@ -112,8 +112,9 @@ export class RecordStoreService {
     chunks.push(...splitChunks(structuredText(fields, Boolean(hasCorrections)), hasCorrections ? 'correction' : 'extraction', 4));
 
     return this.db.withTransaction(async (client) => {
-      const locked = await client.query<{ id: string }>(
-        `SELECT id FROM items WHERE id=$1 AND user_id=$2 AND content_version=$3
+      const locked = await client.query<{ id: string; has_extraction: boolean }>(
+        `SELECT id,EXISTS(SELECT 1 FROM extractions e WHERE e.item_id=items.id AND e.user_id=items.user_id) AS has_extraction
+         FROM items WHERE id=$1 AND user_id=$2 AND content_version=$3
           AND correction_version=$4 AND in_scope=true
           AND ($5::boolean OR processed_version IS DISTINCT FROM content_version) FOR UPDATE`,
         [input.itemId, input.userId, input.contentVersion, input.correctionVersion, Boolean(input.correction)],
@@ -155,7 +156,10 @@ export class RecordStoreService {
            email_sender=CASE WHEN $6 THEN $8 ELSE email_sender END,
            email_date=CASE WHEN $6 THEN $9::timestamptz ELSE email_date END
          WHERE id=$1 AND user_id=$2`,
-        [input.itemId, input.userId, reviewReasons.length ? 'needs_review' : 'done', reviewReasons, input.correction ? 1 : 0,
+        // Re-extraction can replace fields even when Google reports the same source
+        // version. Advance the ETag after dispatch/persistence, invalidating old
+        // forms, drafts and any unused approvals for the previous extracted record.
+        [input.itemId, input.userId, reviewReasons.length ? 'needs_review' : 'done', reviewReasons, input.correction || locked.rows[0]!.has_extraction ? 1 : 0,
           Boolean(input.email), input.email ? redactSensitiveText(input.email.excerpt).slice(0, 1500) : null,
           input.email ? maskSensitiveText(input.email.sender) : null, input.email?.date ?? null],
       );

@@ -1,5 +1,7 @@
 # Upgrade CareDesk to strict local-only processing
 
+> Historical upgrade guide. Supabase storage is supported by the current model-free release; do not follow this older guide's remote-to-local transfer requirement for the Supabase update. Use the [current Windows upgrade guide](supabase-upgrade.md) and [production deployment guide](supabase-deployment.md).
+
 `CareDesk-local-only.zip` contains full source under `CareDesk/`, update patches under `upgrade/`, this guide as `UPDATE-WINDOWS.md`, and verification outputs. The main patch `CareDesk-local-only.patch` targets the previous local-first release, commit `769b8e1fa021599325d9c40138a384ddb0865738`. The optional `CareDesk-local-only-from-model-free.patch` targets the earlier model-free release (`d1f91d4b6e8226e6fa7cc93cc546f3a23777212c`), and `CareDesk-local-only-from-phase2.patch` targets the original Phase 2 source.
 
 This release removes all LLM/model endpoints and external-AI options. It enforces rules extraction and loopback PostgreSQL/Redis. Keeping a remote Supabase URL active is no longer supported.

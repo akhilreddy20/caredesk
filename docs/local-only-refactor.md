@@ -1,5 +1,7 @@
 # CareDesk strict local-only refactor
 
+> Historical release report. The current Supabase update keeps this model-free extraction engine and permits the explicitly configured hosted database with verified TLS. Its former loopback-only storage restriction below is superseded. Use the [Supabase deployment guide](supabase-deployment.md) and [upgrade guide](supabase-upgrade.md) for current hosting instructions; the measurements below remain records of this earlier release.
+
 This report supersedes the prior optional-model privacy release. It describes the single local rules pipeline, correction learning, network/dependency boundary and evaluation method. Earlier reports are retained as historical records.
 
 ## Inspected baseline and changes

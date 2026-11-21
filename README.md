@@ -1,12 +1,14 @@
-# CareDesk — local-only paperwork processing
+# CareDesk — model-free paperwork processing with Supabase
 
 CareDesk turns selected family Google Drive files and Gmail messages into records, cross-source links, coverage gaps, mismatches and due-date actions. Uncertain OCR, names, dates and document types require human review.
 
-**This release has one extractor, `LocalRulesExtractor`, and no LLM integration.** Documents, drafts and search requests are processed locally. Google OAuth, Drive and Gmail are the only permitted external application services. PostgreSQL and Redis must use loopback connections. Installing dependencies, Docker images and OCR language data is a separate setup step.
+**This release has one extractor, `LocalRulesExtractor`, and no LLM integration.** OCR, extraction, drafts and search run on the CareDesk application host. The selected Supabase PostgreSQL database stores retained records over verified TLS. Google OAuth, Drive and Gmail remain read-only integrations, and Redis runs locally or on the supplied private Docker network. Installing dependencies, Docker images and OCR language data is a separate setup step.
 
-The flow is **Google sign-in → family/source selection → Sync and process → review uncertain fields → prioritized actions through `GET /api/actions`**. Review also provides English/Hindi template drafts and source-label learning. Settings shows the fixed local-only policy, sender domains, reusable correction rules, audit history and data deletion.
+The flow is **Google sign-in → family/source selection → Sync and process → review uncertain fields → prioritized actions through `GET /api/actions`**. Review also provides English/Hindi template drafts and source-label learning. Settings shows the fixed no-AI policy, actual storage destination, sender domains, reusable correction rules, audit history and data deletion.
 
-Existing installations should follow [the Windows upgrade guide](docs/local-only-upgrade.md). The previous release's optional model modes and consent switches are retired.
+Existing installations should follow [the Supabase Windows upgrade guide](docs/supabase-upgrade.md). For a live HTTPS application, follow [the deployment guide](docs/supabase-deployment.md). Supabase supplies the database; the Node API/frontend/worker and Redis still need a continuously running host. The source update does not create or deploy that host.
+
+See [the current verification report](docs/supabase-verification.md) for the 581 application tests, five policy checks, production startup observations and deployment limitations.
 
 ## Repository
 
@@ -20,15 +22,19 @@ Existing installations should follow [the Windows upgrade guide](docs/local-only
 | `fixtures/local-only` | English/Hindi scans and separate correction-learning training/held-out fixtures |
 | `scripts/eval-extraction.mjs` | Field/type/person/review evaluation and before/after corrections |
 | `scripts/check-no-ai.mjs` | Source/dependency policy check, also run by CI |
-| [`docs/local-only-refactor.md`](docs/local-only-refactor.md) | Architecture, boundaries and current verification report |
-| [`docs/local-only-upgrade.md`](docs/local-only-upgrade.md) | Windows upgrade, explicit database transfer and OCR setup |
+| `Dockerfile`, `docker-compose.production.yml` | Node.js 22 app/frontend/worker image, bundled English/Hindi OCR, private Redis; hosted database |
+| `.env.production.example` | Same-origin HTTPS, verified Supabase TLS and production runtime settings |
+| [`docs/supabase-deployment.md`](docs/supabase-deployment.md) | Current Supabase, production Docker, HTTPS and Google setup |
+| [`docs/supabase-upgrade.md`](docs/supabase-upgrade.md) | Windows patch/full-source upgrade and deliberate database selection |
+| [`docs/local-only-refactor.md`](docs/local-only-refactor.md) | Previous release's extraction architecture and measured fixture baseline |
 
-Earlier reports remain historical. Their counts, model modes and OCR limitations do not describe this release.
+Earlier reports remain historical. Their former model modes and loopback-only storage restriction do not describe the current deployment policy.
 
 ## 1. Prerequisites
 
 - Node.js **22.12 or newer** and pnpm **11.25.0** (`npm install --global pnpm@11.25.0` if needed).
-- Docker with Compose for the supplied local PostgreSQL/Redis, or equivalent loopback services.
+- A Supabase PostgreSQL connection and its trusted CA where required; use a direct or session-pooler endpoint on port 5432.
+- Docker with Compose for development Redis or the production application/Redis stack.
 - A Google Cloud project with a Web application OAuth client and test users.
 - **Native Tesseract with English (`eng`) and Hindi (`hin`) data** for scans/photos. Text PDFs, DOCX and emails work without OCR; unreadable content remains reviewable.
 
@@ -40,28 +46,29 @@ Use the repository root for commands. No local language-model server or external
 pnpm install --frozen-lockfile
 if ($LASTEXITCODE -ne 0) { throw "Dependency installation failed." }
 if (Test-Path -LiteralPath .env) {
-    throw "Preserve the existing .env and follow docs/local-only-upgrade.md."
+    throw "Preserve the existing .env and follow docs/supabase-upgrade.md."
 }
 Copy-Item .env.example .env
 pnpm secrets:generate
 ```
 
-Copy the generated `JWT_SECRET` and `TOKEN_ENCRYPTION_KEY` into `.env`, then fill the Google credentials below. Keep the encryption key stable while existing database records contain encrypted refresh tokens.
+Copy the generated `JWT_SECRET` and `TOKEN_ENCRYPTION_KEY` into `.env`, then fill the Supabase and Google credentials. Keep the encryption key stable for existing encrypted refresh tokens and protected vehicle identities. Copy the actual database URL from Supabase **Connect → Session pooler**, or use the direct endpoint when reachable. Download the project CA from **Database Settings → SSL Configuration** to `certs/supabase-ca.crt`.
 
 ```dotenv
-LOCAL_POSTGRES_PASSWORD=caredesk-local-dev
-DATABASE_URL=postgresql://caredesk:caredesk-local-dev@127.0.0.1:5432/caredesk
-DATABASE_SSL_MODE=disable
+DATABASE_URL=postgresql://postgres.PROJECT_REF:URL_ENCODED_PASSWORD@aws-0-REGION.pooler.supabase.com:5432/postgres
+DATABASE_SSL_MODE=verify-full
+DATABASE_SSL_CA=certs/supabase-ca.crt
 REDIS_URL=redis://127.0.0.1:6379
 EXTRACTION_MODE=rules
 LOCAL_ONLY_MODE=true
 CLASSIFICATION_CONFIDENCE_THRESHOLD=0.7
 ```
 
-For a new database, change the example password in both settings together if desired. Docker initialization variables do not reset passwords in an existing volume.
+Replace the URL placeholders with your dashboard values, using the database password with reserved characters percent-encoded. Do not use a Supabase API key. The CA path can be empty when the certificate chain is already trusted by Node. Keep verification enabled and remove SSL parameters from the URL; `sslmode=no-verify` is not supported. See [Supabase TLS and connection details](docs/supabase-deployment.md#2-select-the-supabase-connection).
 
 ```powershell
-docker compose up -d
+docker compose up -d redis
+if ($LASTEXITCODE -ne 0) { throw "Redis did not start." }
 pnpm db:migrate
 if ($LASTEXITCODE -ne 0) { throw "Migration failed." }
 pnpm dev
@@ -69,9 +76,15 @@ pnpm dev
 
 Open [http://localhost:5173](http://localhost:5173). The browser calls same-origin `/api`; Vite proxies to the loopback NestJS service on port 3001. Use `localhost` consistently for cookie behavior. Production requires HTTPS and secure cookies.
 
-Compose binds PostgreSQL and Redis to `127.0.0.1`; named volumes preserve their data. The PostgreSQL image includes pgvector for the historical migrations. Current search stores no embeddings. Never remove volumes as part of an upgrade.
+This development command starts Redis on loopback; PostgreSQL is the selected Supabase project. For optional entirely local development, the original Compose file still includes PostgreSQL: select its loopback URL, `DATABASE_SSL_MODE=disable`, an empty CA path and matching local password, then start its `postgres` service. The PostgreSQL image includes pgvector for historical migrations, although current search stores no embeddings. Preserve existing volumes during upgrades.
 
-**Remote Supabase/PostgreSQL and Redis URLs are rejected.** Retaining existing remote records requires an explicit export/restore into a compatible local database. A new URL selects another database; it does not transfer or delete records. See [local storage preparation](docs/local-only-upgrade.md#3-prepare-local-storage).
+Supabase direct/session PostgreSQL on port 5432 is supported with certificate verification. Arbitrary remote database hosts, transaction-pooler port 6543 and managed Redis hosts are not enabled. A new URL selects another database; it does not transfer or delete records. See [existing-data choices](docs/supabase-upgrade.md#3-keep-or-select-the-supabase-database-deliberately).
+
+## Live HTTPS deployment
+
+The production image builds the frontend and serves it through Nest from the same origin as `/api`. It includes native Tesseract `eng+hin`, the classifier corpus, runtime storage policy and migration runner. API and BullMQ workers run continuously in one process; Redis has a private internal Docker network and persistent volume.
+
+Configure `.env.production` from its example, using one HTTPS origin for `WEB_ORIGIN` and `API_ORIGIN`, secure cookies and an exact Google HTTPS callback. On the Linux host, build the image, run `pnpm db:migrate` once through a one-off container, then start app/Redis and a host HTTPS reverse proxy. Migrations do not run automatically per container. Follow [the complete deployment steps](docs/supabase-deployment.md); production image creation and live account/domain checks must run in your deployment environment.
 
 ## 3. Google Cloud setup
 
@@ -103,7 +116,7 @@ API_ORIGIN=http://localhost:3001
 COOKIE_SECURE=false
 ```
 
-No Drive write, Gmail modify, compose or send scope is requested. Folder/query selection limits CareDesk's inventory; it does not narrow Google's granted account-wide read-only permission. Restricted scopes require a verification process for production use; keep the demo in Testing with test users. Testing refresh tokens for these data scopes can expire, requiring another sign-in.
+No Drive write, Gmail modify, compose or send scope is requested. Folder/query selection limits CareDesk's inventory; it does not narrow Google's granted account-wide read-only permission. Keep a private demo in Testing with listed test users; authorization/refresh tokens for these scopes expire after seven days. A public HTTPS deployment must address restricted-scope verification unless an exception applies, and server access/storage can require a security assessment. See the [production Google setup](docs/supabase-deployment.md#7-configure-google-for-the-deployed-origin).
 
 Primary references: [server OAuth flow](https://developers.google.com/identity/protocols/oauth2/web-server), [Drive scopes](https://developers.google.com/workspace/drive/api/guides/api-specific-auth), [Gmail scopes](https://developers.google.com/workspace/gmail/api/auth/scopes), [restricted-scope verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification), [refresh-token expiration](https://developers.google.com/identity/protocols/oauth2#expiration).
 
@@ -176,7 +189,7 @@ Routes use `/api`, the authenticated httpOnly cookie and CSRF protection for mut
 | `PATCH /documents/:id/fields` | Corrections/review and optional rule-learning metadata |
 | `POST /documents/:id/reprocess` | Retry a current source/correction revision |
 | `GET /documents/:id/drafts?kind=...&language=...` | Local renewal/checklist/parent template |
-| `GET/PATCH /privacy/settings` | Fixed local-only policy, disclosures and sender domains |
+| `GET/PATCH /privacy/settings` | Fixed no-AI policy, storage disclosures and sender domains |
 | `GET /correction-rules`, `GET /correction-rules/audit` | Reusable labels and lifecycle/application history |
 | `DELETE /correction-rules/:id` | Delete an owned rule |
 | `GET /actions`, `PATCH /actions/:id` | Existing prioritized feed and decisions |
@@ -186,13 +199,13 @@ Routes use `/api`, the authenticated httpOnly cookie and CSRF protection for mut
 
 Historical privacy tables are preserved. Creating external approvals, disabling Local-only and requesting external draft polishing are rejected. Reading old audit rows cannot revive permissions.
 
-Stored data comprises account identity/encrypted refresh token, family names/aliases/DOB, source configuration/IDs/links, masked metadata, fields, short evidence/chunks, corrections, rules/audit, links and actions. Emails retain sender, subject, date and a masked excerpt capped at **1,500 characters**. Originals, full email bodies and generated draft bodies are not persisted. Google originals and operator backups are separate from CareDesk account deletion.
+Stored data comprises account identity/encrypted refresh token, family names/aliases/DOB, source configuration/IDs/links, masked metadata, fields, short evidence/chunks, corrections, rules/audit, links and actions. With Supabase selected, those records leave the application host for the configured database over verified TLS. Emails retain sender, subject, date and a masked excerpt capped at **1,500 characters**. Originals, full email bodies and generated draft bodies are not persisted. Google originals and operator backups are separate from CareDesk account deletion.
 
 Upgrading quarantines older extractions without local-rules provenance, preserves their fields/corrections and queues fresh local processing. Affected active alerts remain resolved until trusted local rules rebuild them; handled history remains. Retained manual corrections require fresh confirmation after reprocessing.
 
 ## 9. Network and dependency guard
 
-The API installs a guard before application startup. Supported Node transports allow only CareDesk's exact Google OAuth/Drive/Gmail hosts/paths and configured loopback database/Redis connections. Arbitrary HTTP destinations, local model endpoints, remote storage and redirects to unapproved destinations are blocked. The OCR worker installs its own guard.
+The API installs a guard before application startup. Supported Node transports permit CareDesk's exact Google OAuth/Drive/Gmail hosts/paths, the configured verified Supabase direct/session connection (or loopback PostgreSQL), and loopback Redis or the supplied private `redis:6379` service. Arbitrary HTTP destinations, model endpoints, unconfigured storage hosts and redirects to unapproved destinations are blocked. The OCR worker installs its own guard. `LOCAL_ONLY_MODE=true` retains the no-AI restriction while the chosen Supabase database remains hosted storage.
 
 This is an application-process boundary, **not an operating-system firewall**. It does not sandbox arbitrary replacement native executables or unrelated software. Use trusted installed Tesseract and host controls for stronger deployment isolation.
 
@@ -210,7 +223,7 @@ pnpm eval:extraction --report=extraction-evaluation.json
 
 The evaluator uses actual local readers/extraction/assignment on synthetic fixtures, including English/Hindi scans. It reports per-field accuracy, document-type accuracy, person-assignment accuracy, review rate, timing and failures. A separate experiment feeds **five corrections** for one synthetic provider and measures **four other documents** before/after learning. Corrected training documents are excluded from the held-out comparison; classifier training data is separate as well.
 
-See [the verification report](docs/local-only-refactor.md#verification-results) for recorded results and limitations. Fixture scores demonstrate behavior and do not establish accuracy on arbitrary paperwork.
+See [the prior extraction verification report](docs/local-only-refactor.md#verification-results) for the measured baseline and its limitations. The current commands above rerun the checks against this source. Fixture scores demonstrate behavior and do not establish accuracy on arbitrary paperwork or prove a live cloud deployment.
 
 ## Troubleshooting
 
@@ -219,7 +232,9 @@ See [the verification report](docs/local-only-refactor.md#verification-results) 
 | Symptom | Action |
 | --- | --- |
 | Startup rejects modes | Set exactly `EXTRACTION_MODE=rules` and `LOCAL_ONLY_MODE=true`. |
-| Startup rejects storage URL | Restore into or select loopback storage; remote connections are prohibited. |
+| Startup rejects storage URL | Use the dashboard's Supabase direct/session endpoint on port 5432 with verified TLS, or an allowed local service. |
+| Database certificate-chain error | Configure the trusted project CA and exact hostname; do not disable verification. |
+| Production frontend is missing | Build the web/API/shared assets or rebuild the supplied Docker image before `pnpm start`. |
 | OCR unavailable | Verify executable path and both `eng`/`hin` language files. |
 | A date/amount stays blank | Inspect its source role; ambiguous/unsupported anchors are not guessed. |
 | Learning is rejected | Select a literal retained-source label and a uniquely supported corrected value. |

@@ -1,6 +1,6 @@
 # Phase 2 verification — no AI models
 
-> Historical release document. The current local-first privacy update adds optional OCR/local models and explicitly consented hybrid processing. Use [the current privacy report](privacy-refactor.md) and [local-first upgrade guide](local-first-upgrade.md).
+> Historical release record. Use the [current Supabase upgrade guide](supabase-upgrade.md) and [deployment guide](supabase-deployment.md). The current release keeps native local OCR and one rules extractor, with no language-model path; the measurements below belong to the earlier Phase 2 source.
 
 Verified on **21/11/2026** against the CareDesk repository copy in this workspace. The Windows folder `C:\Users\Akhil B\Downloads\CareDesk` was not mounted here. These results describe the updated source and synthetic tests; connected Google/Supabase/Redis services must still be checked on the user's installation.
 

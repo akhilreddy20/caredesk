@@ -1,6 +1,3 @@
-export const API_BASE_URL =
-  (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(
-    /\/$/,
-    "",
-  ) || "/api";
+// Document fields may only be submitted to this application's own API origin.
+export const API_BASE_URL = "/api";
 export const GOOGLE_LOGIN_URL = `${API_BASE_URL}/auth/google`;

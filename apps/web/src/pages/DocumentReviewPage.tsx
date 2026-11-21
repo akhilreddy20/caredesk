@@ -7,6 +7,9 @@ import {
   parseIndianAmount,
   parseIndianDate,
   summarySentenceCount,
+  LEARNABLE_FIELDS,
+  learningHintSchema,
+  type LearnableField,
   type DocType,
   type ExtractionOutput,
   type FamilyMember,
@@ -94,6 +97,11 @@ function ReviewForm({ record, family, onSaved }: {
   const { t } = useLanguage();
   const [draft, setDraft] = useState(() => draftFromDocument(record));
   const [reviewed, setReviewed] = useState(false);
+  const [learn, setLearn] = useState(false);
+  const [learnField, setLearnField] = useState<LearnableField>('expiry_date');
+  const [learnLabel, setLearnLabel] = useState('');
+  const [learnPage, setLearnPage] = useState('');
+  const [learnLine, setLearnLine] = useState('');
   const [error, setError] = useState<string>();
   const [save, saveState] = useUpdateDocumentMutation();
   const unavailable = !record.item.inScope || ["pending", "processing"].includes(record.item.status)
@@ -168,6 +176,13 @@ function ReviewForm({ record, family, onSaved }: {
         throw new Error(t("Edit a field or confirm that you checked the record.", "कोई जानकारी बदलें या रिकॉर्ड जाँचने की पुष्टि करें।"));
       }
       if (reviewed) patch.reviewed = true;
+      if (learn) {
+        if (!Object.hasOwn(patch, learnField) || patch[learnField] == null) {
+          throw new Error(t("Change the selected field before teaching its source label.", "स्रोत का लेबल सिखाने से पहले चुनी गई जानकारी बदलें।"));
+        }
+        patch.learn = [learningHintSchema.parse({ field: learnField, label: learnLabel.trim(),
+          ...(learnPage.trim() ? { page: Number(learnPage) } : {}), ...(learnLine.trim() ? { line: Number(learnLine) } : {}) })];
+      }
       const result = await save({ id: record.id, correctionVersion: record.correctionVersion, fields: patch }).unwrap();
       onSaved(result);
     } catch (failure) {
@@ -250,6 +265,18 @@ function ReviewForm({ record, family, onSaved }: {
             <textarea id="review-summary" value={draft.summary} onChange={(event) => update("summary", event.target.value)} aria-describedby="review-summary-hint" maxLength={500} rows={3} />
           </Field>
         </div>
+        <details className="review-learning">
+          <summary>{t("Remember a provider’s label", "प्रदाता का लेबल याद रखें")}</summary>
+          <p>{t("When correcting a field, teach the printed label that contains its value. CareDesk checks retained source evidence and saves the label for this provider or sender. It reads a fresh value on the next document.", "जानकारी सुधारते समय उसका छपा हुआ लेबल सिखाएँ। CareDesk स्रोत अंश से मिलान करके इस प्रदाता या प्रेषक का लेबल सहेजता है और अगले दस्तावेज़ में नई जानकारी पढ़ता है।")}</p>
+          <label className="review-confirmation"><input type="checkbox" checked={learn} onChange={(event) => setLearn(event.target.checked)} /><span>{t("Learn this correction’s label", "इस सुधार का लेबल सीखें")}</span></label>
+          {learn && <div className="form-grid">
+            <Field id="learn-field" label={t("Corrected field", "सुधारी गई जानकारी")}><select id="learn-field" value={learnField} onChange={(event) => setLearnField(event.target.value as LearnableField)}>{LEARNABLE_FIELDS.map((field) => <option key={field} value={field}>{field.replaceAll('_', ' ')}</option>)}</select></Field>
+            <Field id="learn-label" label={t("Label exactly as printed", "लेबल जैसा छपा है")} hint={t("For example, Cover checkpoint. Do not include the date, amount or ID value.", "जैसे Cover checkpoint। तारीख, राशि या पहचान नंबर न जोड़ें।")}><input id="learn-label" value={learnLabel} onChange={(event) => setLearnLabel(event.target.value)} maxLength={80} required={learn} /></Field>
+            <Field id="learn-page" label={t("Source page (optional)", "स्रोत पृष्ठ (वैकल्पिक)")}><input id="learn-page" type="number" min={1} max={10000} value={learnPage} onChange={(event) => setLearnPage(event.target.value)} /></Field>
+            <Field id="learn-line" label={t("Source line (optional)", "स्रोत पंक्ति (वैकल्पिक)")}><input id="learn-line" type="number" min={1} max={100000} value={learnLine} onChange={(event) => setLearnLine(event.target.value)} /></Field>
+          </div>}
+          <small>{t("Manage and delete learned labels in Privacy settings. A label that cannot be verified in the retained evidence will be rejected.", "सीखे गए लेबल गोपनीयता सेटिंग्स में देखें और हटाएँ। सहेजे गए स्रोत से लेबल की पुष्टि न हो तो उसे स्वीकार नहीं किया जाएगा।")}</small>
+        </details>
         <label className="review-confirmation">
           <input type="checkbox" checked={reviewed} onChange={(event) => setReviewed(event.target.checked)} />
           <span>
@@ -280,9 +307,8 @@ function reviewReason(reason: string, t: (en: string, hi: string) => string): st
     input_truncated: ["Only part of a long document could be read.", "लंबे दस्तावेज़ का केवल कुछ हिस्सा पढ़ा गया।"],
     extraction_validation_failed: ["The stored record needs its fields checked again.", "सहेजे गए रिकॉर्ड की जानकारी फिर से जाँचनी होगी।"],
     document_read_warning: ["Some document text may be incomplete.", "दस्तावेज़ का कुछ टेक्स्ट अधूरा हो सकता है।"],
-    external_ai_approval_required: ["External processing needs an explicit, one-time approval for this document.", "बाहरी प्रक्रिया के लिए इस दस्तावेज़ की अलग, एक बार की अनुमति ज़रूरी है।"],
     ocr_unavailable: ["Local OCR is unavailable. Open the source and enter missing fields.", "स्थानीय OCR उपलब्ध नहीं है। स्रोत खोलकर अधूरी जानकारी भरें।"],
-    local_model_unavailable: ["The configured local model is unavailable. Review the record or retry locally.", "चुना हुआ स्थानीय मॉडल उपलब्ध नहीं है। रिकॉर्ड की जाँच करें या स्थानीय प्रक्रिया फिर चलाएँ।"],
+    classification_uncertain: ["The document type is uncertain. Check it against the original.", "दस्तावेज़ का प्रकार स्पष्ट नहीं है। मूल स्रोत से मिलान करें।"],
   };
   const label = known[reason];
   return label ? t(...label) : reason.replaceAll("_", " ");
@@ -351,8 +377,20 @@ export function DocumentReviewPage() {
             <p>{t("Short excerpts used for the current fields.", "वर्तमान जानकारी के लिए इस्तेमाल किए गए छोटे अंश।")}</p>
             {record.extraction.fields.evidence.map((entry, index) => <blockquote key={`${entry.field}:${index}`}>
               <span>{entry.field.replaceAll("_", " ")}</span>
-              <p>{entry.quote}</p>
+              {entry.line && <small>{entry.page ? t(`Page ${entry.page}, line ${entry.line}`, `पृष्ठ ${entry.page}, पंक्ति ${entry.line}`) : t(`Text line ${entry.line} (no fixed page)`, `टेक्स्ट पंक्ति ${entry.line} (निश्चित पृष्ठ नहीं)`)}</small>}
+              <p><mark>{entry.quote}</mark></p>
+              {entry.ocrConfidence !== undefined && <small>{t("OCR confidence", "OCR विश्वास स्तर")}: {Math.round(entry.ocrConfidence * 100)}%</small>}
             </blockquote>)}
+          </section>}
+          {record.extraction?.fields.processing && <section className="review-card">
+            <h2>{t("Local extraction confidence", "स्थानीय जानकारी का विश्वास स्तर")}</h2>
+            <dl className="review-metadata">
+              <div><dt>{t("OCR", "OCR")}</dt><dd>{record.extraction.fields.processing.ocrConfidence === null ? t("Text source", "टेक्स्ट स्रोत") : `${Math.round(record.extraction.fields.processing.ocrConfidence * 100)}%`}</dd></div>
+              <div><dt>{t("Document type", "दस्तावेज़ का प्रकार")}</dt><dd>{Math.round(record.extraction.fields.processing.classificationConfidence * 100)}%</dd></div>
+              <div><dt>{t("Label match", "लेबल का मिलान")}</dt><dd>{Math.round(record.extraction.fields.processing.labelStrength * 100)}%</dd></div>
+              <div><dt>{t("Candidate agreement", "मिले मानों की सहमति")}</dt><dd>{Math.round(record.extraction.fields.processing.candidateAgreement * 100)}%</dd></div>
+            </dl>
+            <small>{t("These are local heuristic scores, not a guarantee that a field is correct.", "ये स्थानीय नियमों के स्कोर हैं; जानकारी सही होने की गारंटी नहीं।")}</small>
           </section>}
           {!!record.links.length && <section className="review-card">
             <h2>{t("Related records", "संबंधित रिकॉर्ड")}</h2>
@@ -361,7 +399,7 @@ export function DocumentReviewPage() {
               <small>{link.reason}</small>
             </li>)}</ul>
           </section>}
-          <div className="review-privacy"><ShieldCheck size={17} /><p>{t("CareDesk retains fields and short excerpts, not the original file. External AI is off by default and requires account consent plus document approval.", "CareDesk जानकारी और छोटे अंश रखता है, मूल फ़ाइल नहीं। बाहरी AI डिफ़ॉल्ट रूप से बंद है; खाते और दस्तावेज़ की अलग अनुमति ज़रूरी है।")}</p></div>
+          <div className="review-privacy"><ShieldCheck size={17} /><p>{t("CareDesk keeps fields and short excerpts locally. No language model or AI service receives your documents.", "CareDesk जानकारी और छोटे अंश स्थानीय रूप से रखता है। दस्तावेज़ किसी भाषा मॉडल या AI सेवा को नहीं भेजे जाते।")}</p></div>
         </aside>
       </div>
       <div className="review-bottom-note"><Check size={16} /><span>{t("Only verified facts should drive a reminder.", "रिमाइंडर केवल पुष्टि की गई जानकारी पर आधारित होना चाहिए।")}</span></div>

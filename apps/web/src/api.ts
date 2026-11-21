@@ -18,8 +18,10 @@ import type {
   User,
   PrivacySettings,
   DocumentAiStatus,
-  ExternalAiApproval,
   AiAuditEntry,
+  CorrectionRule,
+  CorrectionRuleAudit,
+  CorrectionLearningHint,
 } from "@caredesk/shared";
 
 export type PrivacySettingsPatch = Pick<PrivacySettings, "localOnly" | "allowExternalAi" | "senderAllowlist">;
@@ -31,7 +33,7 @@ export interface DocumentDraft {
   subject: string | null;
   text: string;
   sourceItemIds: string[];
-  generation: "template" | "polished";
+  generation: "template";
   reviewRequired: boolean;
   missingFields: string[];
   contentVersion: string;
@@ -83,7 +85,7 @@ export interface DocumentRecord {
   }[];
 }
 
-export type DocumentFieldsPatch = Partial<ExtractionOutput> & { reviewed?: boolean };
+export type DocumentFieldsPatch = Partial<ExtractionOutput> & { reviewed?: boolean; learn?: CorrectionLearningHint[] };
 
 function csrfToken(): string | undefined {
   const value = document.cookie
@@ -112,7 +114,7 @@ export const careDeskApi = createApi({
       return headers;
     },
   }),
-  tagTypes: ["Me", "Family", "Sources", "Items", "Documents", "Privacy", "Approvals", "Audit", "Drafts"],
+  tagTypes: ["Me", "Family", "Sources", "Items", "Documents", "Privacy", "Approvals", "Audit", "Drafts", "CorrectionRules", "CorrectionAudit"],
   endpoints: (builder) => ({
     getMe: builder.query<User, void>({
       query: () => "/users/me",
@@ -130,16 +132,6 @@ export const careDeskApi = createApi({
       query: (id) => `/privacy/documents/${encodeURIComponent(id)}`,
       providesTags: (_result, _error, id) => [{ type: "Approvals", id }],
     }),
-    createAiApproval: builder.mutation<ExternalAiApproval, {
-      itemId: string; purpose: "extraction" | "draft_polish"; contentVersion: string; correctionVersion: number;
-    }>({
-      query: (body) => ({ url: "/privacy/approvals", method: "POST", body }),
-      invalidatesTags: (_result, _error, body) => [{ type: "Approvals", id: body.itemId }],
-    }),
-    revokeAiApproval: builder.mutation<void, { id: string; itemId: string }>({
-      query: ({ id }) => ({ url: `/privacy/approvals/${encodeURIComponent(id)}`, method: "DELETE" }),
-      invalidatesTags: (_result, _error, { itemId }) => [{ type: "Approvals", id: itemId }],
-    }),
     getAiAudit: builder.query<{ entries: AiAuditEntry[] }, void>({
       query: () => "/privacy/audit",
       providesTags: ["Audit"],
@@ -154,11 +146,15 @@ export const careDeskApi = createApi({
       query: ({ id, ...params }) => ({ url: `/documents/${encodeURIComponent(id)}/drafts`, params }),
       providesTags: (_result, _error, { id }) => [{ type: "Drafts", id }],
     }),
-    polishDocumentDraft: builder.mutation<DocumentDraft, {
-      id: string; kind: DraftKind; language: DraftLanguage; contentVersion: string; correctionVersion: number;
-    }>({
-      query: ({ id, ...body }) => ({ url: `/documents/${encodeURIComponent(id)}/drafts/polish`, method: "POST", body }),
-      invalidatesTags: (_result, _error, { id }) => ["Audit", { type: "Approvals", id }],
+    getCorrectionRules: builder.query<{ rules: CorrectionRule[] }, void>({
+      query: () => "/correction-rules", providesTags: ["CorrectionRules"],
+    }),
+    deleteCorrectionRule: builder.mutation<void, string>({
+      query: (id) => ({ url: `/correction-rules/${encodeURIComponent(id)}`, method: "DELETE" }),
+      invalidatesTags: ["CorrectionRules", "CorrectionAudit"],
+    }),
+    getCorrectionAudit: builder.query<{ entries: CorrectionRuleAudit[] }, void>({
+      query: () => "/correction-rules/audit", providesTags: ["CorrectionAudit"],
     }),
     updateMe: builder.mutation<User, UpdateUserDto>({
       query: (body) => ({ url: "/users/me", method: "PATCH", body }),
@@ -228,7 +224,7 @@ export const careDeskApi = createApi({
     }),
     syncDocuments: builder.mutation<FullSyncResult, void>({
       query: () => ({ url: "/sync", method: "POST" }),
-      invalidatesTags: ["Sources", "Items", "Documents", "Approvals", "Audit", "Drafts"],
+      invalidatesTags: ["Sources", "Items", "Documents", "Approvals", "Audit", "Drafts", "CorrectionRules", "CorrectionAudit"],
     }),
     getDocument: builder.query<DocumentRecord, string>({
       query: (id) => `/documents/${encodeURIComponent(id)}`,
@@ -248,7 +244,7 @@ export const careDeskApi = createApi({
         { type: "Documents", id },
         { type: "Approvals", id },
         { type: "Drafts", id },
-        "Items",
+        "Items", "CorrectionRules", "CorrectionAudit",
       ] : [],
     }),
   }),
@@ -259,12 +255,12 @@ export const {
   useGetPrivacySettingsQuery,
   useUpdatePrivacySettingsMutation,
   useGetDocumentAiStatusQuery,
-  useCreateAiApprovalMutation,
-  useRevokeAiApprovalMutation,
   useGetAiAuditQuery,
+  useGetCorrectionRulesQuery,
+  useDeleteCorrectionRuleMutation,
+  useGetCorrectionAuditQuery,
   useReprocessDocumentMutation,
   useGetDocumentDraftQuery,
-  usePolishDocumentDraftMutation,
   useUpdateMeMutation,
   useDeleteMeMutation,
   useLogoutMutation,

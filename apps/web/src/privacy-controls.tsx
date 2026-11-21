@@ -11,12 +11,9 @@ export function ProcessingModeBadge() {
   const { t } = useLanguage();
   const settings = useGetPrivacySettingsQuery(undefined, { refetchOnFocus: true });
   const current = settings.data;
-  const mode = current?.extractionMode === "local" ? t("Local model", "स्थानीय मॉडल")
-    : current?.extractionMode === "hybrid" ? t("Hybrid", "हाइब्रिड") : t("Rules", "नियम");
-  const gate = !current ? t("Privacy status unavailable", "गोपनीयता की स्थिति उपलब्ध नहीं")
-    : current.externalAiEffective ? t("Approval required", "अनुमति ज़रूरी")
-      : current.localOnly || current.globalLocalOnly ? t("Local-only", "केवल स्थानीय") : t("External AI off", "बाहरी AI बंद");
-  return <Link to="/settings" className={`processing-mode-badge ${current?.externalAiEffective ? "processing-mode-approval" : ""}`}
+  const mode = t("Local rules", "स्थानीय नियम");
+  const gate = current ? t("No language models", "कोई भाषा मॉडल नहीं") : t("Status unavailable", "स्थिति उपलब्ध नहीं");
+  return <Link to="/settings" className="processing-mode-badge"
     aria-label={`${t("Privacy settings", "गोपनीयता सेटिंग्स")}: ${current ? `${mode} · ${gate}` : gate}`}>
     <ShieldCheck size={14} aria-hidden="true" />
     <span>{current ? `${mode} · ${gate}` : gate}</span>
@@ -52,10 +49,10 @@ export function DeleteDataControl({ placement = "footer" }: { placement?: "foote
     {open && <Modal title={t("Delete your CareDesk data?", "आपका CareDesk डेटा हटाएँ?")} onClose={() => { if (!deletion.isLoading) setOpen(false); }}>
       <div className="modal-body">
         <p>{t(
-          "This deletes your family profiles, Google connection, extracted records, short excerpts, privacy approvals and audit history from CareDesk. Your original Drive files and Gmail messages remain in Google. No message is sent.",
-          "इससे CareDesk में परिवार की प्रोफ़ाइल, Google कनेक्शन, निकाली गई जानकारी, छोटे अंश, गोपनीयता की अनुमतियाँ और ऑडिट इतिहास हटेंगे। Google Drive की मूल फ़ाइलें और Gmail ईमेल बने रहेंगे। कोई संदेश नहीं भेजा जाएगा।",
+          "This deletes your family profiles, Google connection, extracted records, short excerpts, learned correction rules and audit history from CareDesk. Your original Drive files and Gmail messages remain in Google. No message is sent.",
+          "इससे CareDesk में परिवार की प्रोफ़ाइल, Google कनेक्शन, निकाली गई जानकारी, छोटे अंश, सीखे हुए सुधार नियम और ऑडिट इतिहास हटेंगे। Google Drive की मूल फ़ाइलें और Gmail ईमेल बने रहेंगे। कोई संदेश नहीं भेजा जाएगा।",
         )}</p>
-        <p>{t("This cannot recall a request already sent to an external provider or remove the host's existing backups.", "इससे बाहरी प्रदाता को पहले भेजा गया अनुरोध वापस नहीं आता और होस्ट के पुराने बैकअप नहीं हटते।")}</p>
+        <p>{t("Deleting CareDesk data does not remove the host's existing backups or erase historical requests made by an older release.", "इससे बाहरी प्रदाता को पहले भेजा गया अनुरोध वापस नहीं आता और होस्ट के पुराने बैकअप नहीं हटते।")}</p>
         <label className="field-label" htmlFor={`delete-confirmation-${placement}`}>{t("Type DELETE to confirm", "पुष्टि के लिए DELETE लिखें")}</label>
         <input id={`delete-confirmation-${placement}`} autoComplete="off" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} disabled={deletion.isLoading} />
         {error && <Notice>{error}</Notice>}

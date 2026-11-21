@@ -1,8 +1,9 @@
-import { Database, FileText, LockKeyhole, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
+import { Database, FileText, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import type { PrivacySettings } from "@caredesk/shared";
-import { useGetAiAuditQuery, useGetPrivacySettingsQuery, useUpdatePrivacySettingsMutation, type PrivacySettingsPatch } from "../api";
+import { useGetAiAuditQuery, useGetPrivacySettingsQuery, useUpdatePrivacySettingsMutation,
+  useGetCorrectionRulesQuery, useDeleteCorrectionRuleMutation, useGetCorrectionAuditQuery } from "../api";
 import { Button, Loading, Notice } from "../components";
 import { useLanguage } from "../i18n";
 import { errorMessage } from "../lib";
@@ -46,94 +47,64 @@ function SenderAllowlist({ settings }: { settings: PrivacySettings }) {
   </form>;
 }
 
+function LearnedRules() {
+  const { t, language } = useLanguage();
+  const rules = useGetCorrectionRulesQuery(undefined, { refetchOnMountOrArgChange: true });
+  const audit = useGetCorrectionAuditQuery(undefined, { refetchOnMountOrArgChange: true });
+  const [remove, removal] = useDeleteCorrectionRuleMutation();
+  const [error, setError] = useState<string>();
+  const [confirm, setConfirm] = useState<string>();
+  const deleteRule = async (id: string) => {
+    try { setError(undefined); await remove(id).unwrap(); setConfirm(undefined); }
+    catch (failure) { setError(errorMessage(failure)); }
+  };
+  return <section className="privacy-section">
+    <div className="privacy-section-title"><FileText size={20} /><h2>{t("Learned correction rules", "सुधार से सीखे गए नियम")}</h2></div>
+    <p>{t("Rules remember a provider or sender's label and position, not the personal value you corrected. The next document is read again using that label. Removing a rule stops future use; existing records stay unchanged.", "नियम प्रदाता या प्रेषक का लेबल और स्थान याद रखते हैं, सुधारा गया व्यक्तिगत मान नहीं। अगले दस्तावेज़ को उसी लेबल से फिर पढ़ा जाता है। नियम हटाने पर आगे उसका उपयोग रुकता है; पुराने रिकॉर्ड नहीं बदलते।")}</p>
+    {error && <Notice>{error}</Notice>}
+    {rules.isLoading ? <Loading /> : rules.error ? <Notice>{errorMessage(rules.error)}</Notice> : !rules.data?.rules.length
+      ? <p>{t("No correction rules have been learned yet.", "अभी कोई सुधार नियम नहीं सीखा गया है।")}</p>
+      : <div className="privacy-audit-table-wrap"><table className="privacy-audit-table"><thead><tr><th>{t("Provider / sender", "प्रदाता / प्रेषक")}</th><th>{t("Field and label", "फ़ील्ड और लेबल")}</th><th>{t("Supporting corrections", "समर्थन वाले सुधार")}</th><th>{t("Manage", "बदलें")}</th></tr></thead><tbody>{rules.data.rules.map((rule) => <tr key={rule.id}>
+        <td><strong>{rule.scopeKey}</strong><small>{rule.scopeType}</small></td>
+        <td><strong>{rule.field.replaceAll("_", " ")}</strong><small>{rule.label}</small><small>{rule.page ? `${t("Page", "पृष्ठ")} ${rule.page} · ` : ""}{rule.line ? `${t("Line", "पंक्ति")} ${rule.line}` : ""}</small></td>
+        <td>{rule.supportCount}</td><td>{confirm === rule.id ? <><p>{t("Delete this rule?", "यह नियम हटाएँ?")}</p><Button variant="danger" busy={removal.isLoading} onClick={() => void deleteRule(rule.id)}>{t("Delete rule", "नियम हटाएँ")}</Button><Button variant="ghost" disabled={removal.isLoading} onClick={() => setConfirm(undefined)}>{t("Cancel", "रद्द करें")}</Button></> : <Button variant="ghost" disabled={removal.isLoading} onClick={() => setConfirm(rule.id)}><Trash2 size={14} />{t("Delete", "हटाएँ")}</Button>}</td>
+      </tr>)}</tbody></table></div>}
+    <details><summary>{t("Correction rule audit history", "सुधार नियमों का ऑडिट इतिहास")}</summary>
+      {audit.error ? <Notice>{errorMessage(audit.error)}</Notice> : !audit.data?.entries.length ? <p>{t("No rule events recorded.", "कोई नियम घटना दर्ज नहीं है।")}</p> : <ul>{audit.data.entries.map((entry) => <li key={entry.id}>{entry.event} · {entry.scopeKey} · {entry.field.replaceAll("_", " ")} · {privacyTimestamp(entry.createdAt, language)} IST</li>)}</ul>}
+    </details>
+  </section>;
+}
+
 export function SettingsPage() {
   const { t, language } = useLanguage();
   const privacy = useGetPrivacySettingsQuery(undefined, { refetchOnMountOrArgChange: true, refetchOnFocus: true });
   const audit = useGetAiAuditQuery(undefined, { refetchOnMountOrArgChange: true });
-  const [update, updateState] = useUpdatePrivacySettingsMutation();
-  const [error, setError] = useState<string>();
   const settings = privacy.data;
-  const change = async (patch: Partial<PrivacySettingsPatch>) => {
-    try { setError(undefined); await update(patch).unwrap(); }
-    catch (failure) { setError(errorMessage(failure)); }
-  };
   if (privacy.isLoading) return <Loading />;
-  if (!settings || privacy.error) return <div className="page-error">
-    <Notice>{privacy.error ? errorMessage(privacy.error) : t("Privacy settings are unavailable.", "गोपनीयता सेटिंग्स उपलब्ध नहीं हैं।")}</Notice>
-    <Button variant="secondary" onClick={() => void privacy.refetch()}>{t("Try again", "फिर कोशिश करें")}</Button>
-  </div>;
-  const busy = updateState.isLoading || privacy.isFetching;
-  const modeLabel = settings.extractionMode === "rules" ? t("Rules and local OCR", "नियम और स्थानीय OCR")
-    : settings.extractionMode === "local" ? t("Local model", "स्थानीय मॉडल") : t("Hybrid — rules first", "हाइब्रिड — पहले नियम");
+  if (!settings || privacy.error) return <div className="page-error"><Notice>{privacy.error ? errorMessage(privacy.error) : t("Privacy settings are unavailable.", "गोपनीयता सेटिंग्स उपलब्ध नहीं हैं।")}</Notice><Button variant="secondary" onClick={() => void privacy.refetch()}>{t("Try again", "फिर कोशिश करें")}</Button></div>;
   return <div className="privacy-settings-page">
-    <div className="page-heading">
-      <span className="eyebrow">{t("YOUR DATA, YOUR CHOICE", "आपका डेटा, आपका चुनाव")}</span>
-      <h1>{t("Privacy settings", "गोपनीयता सेटिंग्स")}</h1>
-      <p>{t("Choose whether a document may leave the CareDesk server for external AI processing.", "तय करें कि बाहरी AI की प्रक्रिया के लिए कोई दस्तावेज़ CareDesk सर्वर से बाहर जा सकता है या नहीं।")}</p>
-    </div>
-    {error && <Notice onDismiss={() => setError(undefined)}>{error}</Notice>}
+    <div className="page-heading"><span className="eyebrow">{t("LOCAL PROCESSING", "स्थानीय प्रक्रिया")}</span><h1>{t("Privacy and learned rules", "गोपनीयता और सीखे हुए नियम")}</h1><p>{t("CareDesk uses local OCR, rules and a small document classifier. No language model or external AI service is available.", "CareDesk स्थानीय OCR, नियम और छोटे दस्तावेज़ वर्गीकरण का उपयोग करता है। कोई भाषा मॉडल या बाहरी AI सेवा उपलब्ध नहीं है।")}</p></div>
     <div className="privacy-settings-grid">
-      <section className="privacy-section privacy-processing-section">
-        <div className="privacy-section-title"><ShieldCheck size={21} /><h2>{t("Processing controls", "प्रक्रिया के विकल्प")}</h2></div>
-        <div className="privacy-current-mode"><span>{t("Configured extraction", "चुना हुआ एक्सट्रैक्शन")}</span><strong>{modeLabel}</strong></div>
-        <p>{t("The server configuration selects the extractor. These account controls decide whether it may contact an external AI provider.", "सर्वर की सेटिंग एक्सट्रैक्टर चुनती है। आपके खाते के ये विकल्प तय करते हैं कि वह बाहरी AI प्रदाता से संपर्क कर सकता है या नहीं।")}</p>
-        <label className="privacy-switch-row">
-          <span><strong>{t("Local-only mode", "केवल स्थानीय मोड")}</strong><small>{t("Block every external AI request for this account. Local OCR and a configured local model may still run.", "इस खाते के सभी बाहरी AI अनुरोध रोकें। स्थानीय OCR और चुना हुआ स्थानीय मॉडल फिर भी चल सकते हैं।")}</small></span>
-          <input type="checkbox" role="switch" checked={settings.localOnly || settings.globalLocalOnly} disabled={busy || settings.globalLocalOnly} onChange={(event) => void change({ localOnly: event.target.checked })} />
-        </label>
-        {settings.globalLocalOnly && <Notice tone="info">{t("Local-only mode is enforced by the server administrator and cannot be disabled here.", "सर्वर व्यवस्थापक ने केवल स्थानीय मोड लागू किया है; इसे यहाँ बंद नहीं किया जा सकता।")}</Notice>}
-        <label className="privacy-switch-row">
-          <span><strong>{t("Allow external AI", "बाहरी AI की अनुमति")}</strong><small>{t("Off by default. Enabling this still requires separate, one-time approval for each document and purpose. Turning it off revokes unused approvals.", "डिफ़ॉल्ट रूप से बंद। इसे चालू करने पर भी हर दस्तावेज़ और काम के लिए अलग, एक बार की अनुमति ज़रूरी है। बंद करने पर बची हुई अनुमतियाँ रद्द होती हैं।")}</small></span>
-          <input type="checkbox" role="switch" checked={settings.allowExternalAi} disabled={busy || settings.localOnly || settings.globalLocalOnly} onChange={(event) => void change({ allowExternalAi: event.target.checked })} />
-        </label>
-        <div className={`privacy-gate ${settings.externalAiEffective ? "privacy-gate-approval" : ""}`} role="status">
-          <LockKeyhole size={17} />
-          <p>{settings.externalAiEffective
-            ? t("External AI is available only after document approval. No permission is granted by opening a page or creating a template draft.", "बाहरी AI केवल दस्तावेज़ की अनुमति के बाद उपलब्ध है। पेज खोलने या टेम्पलेट बनाने से अनुमति नहीं मिलती।")
-            : t("External AI is blocked. Nothing is sent to an AI provider under the current settings.", "बाहरी AI बंद है। वर्तमान सेटिंग्स में किसी AI प्रदाता को कुछ नहीं भेजा जाता।")}</p>
-        </div>
-        <dl className="privacy-details">
-          <div><dt>{t("External provider", "बाहरी प्रदाता")}</dt><dd>{settings.externalProvider ?? t("Not configured", "सेट नहीं है")}</dd></div>
-          <div><dt>{t("External model", "बाहरी मॉडल")}</dt><dd>{settings.externalModel ?? "—"}</dd></div>
-          <div><dt>{t("Rules confidence threshold", "नियमों का विश्वास स्तर")}</dt><dd>{Math.round(settings.hybridThreshold * 100)}%</dd></div>
-          <div><dt>{t("Local OCR", "स्थानीय OCR")}</dt><dd>{settings.ocrEnabled ? t("Enabled — English and Hindi", "चालू — अंग्रेज़ी और हिन्दी") : t("Disabled", "बंद")}</dd></div>
-          <div><dt>{t("Local model endpoint", "स्थानीय मॉडल का पता")}</dt><dd><code>{settings.localModelEndpoint}</code></dd></div>
-        </dl>
-        {!settings.externalConfigured && <p className="privacy-help">{t("An external provider has not been configured. An account opt-in alone cannot enable external requests.", "बाहरी प्रदाता सेट नहीं है। केवल खाते में अनुमति देने से बाहरी अनुरोध चालू नहीं होते।")}</p>}
+      <section className="privacy-section">
+        <div className="privacy-section-title"><ShieldCheck size={21} /><h2>{t("Always local-only", "हमेशा केवल स्थानीय")}</h2></div>
+        <div className="privacy-current-mode"><span>{t("Extraction", "जानकारी निकालना")}</span><strong>{t("Local rules + OCR", "स्थानीय नियम + OCR")}</strong></div>
+        <p>{t("There is no setting, document approval or API key that enables a language model. Older approvals cannot be used. Uncertain fields stay in review instead of producing confident alerts.", "कोई सेटिंग, दस्तावेज़ अनुमति या API कुंजी भाषा मॉडल चालू नहीं कर सकती। पुरानी अनुमतियाँ उपयोग नहीं हो सकतीं। अस्पष्ट फ़ील्ड निश्चित अलर्ट बनाने के बजाय समीक्षा में रहती हैं।")}</p>
+        <dl className="privacy-details"><div><dt>{t("Local OCR", "स्थानीय OCR")}</dt><dd>{settings.ocrEnabled ? t("Enabled — English and Hindi", "चालू — अंग्रेज़ी और हिन्दी") : t("Disabled — scans need review", "बंद — स्कैन की समीक्षा ज़रूरी")}</dd></div><div><dt>{t("Language models", "भाषा मॉडल")}</dt><dd>{t("Unavailable", "उपलब्ध नहीं")}</dd></div></dl>
       </section>
       <section className="privacy-section privacy-disclosures">
         <div className="privacy-section-title"><Database size={21} /><h2>{t("Where your data goes", "आपका डेटा कहाँ जाता है")}</h2></div>
-        <p>{t("Local-only refers to AI processing. Google connections still use the network, and a remotely configured database or Redis service receives the data described below.", "केवल स्थानीय विकल्प AI की प्रक्रिया पर लागू होता है। Google कनेक्शन फिर भी नेटवर्क इस्तेमाल करते हैं; रिमोट डेटाबेस या Redis को नीचे बताया गया डेटा मिलता है।")}</p>
-        <dl className="privacy-details">
-          <div><dt>{t("Database", "डेटाबेस")}</dt><dd>{settings.databaseLocation === "loopback" ? t("On this server", "इसी सर्वर पर") : t("Remote host", "रिमोट होस्ट")}</dd></div>
-          <div><dt>{t("Redis / queue", "Redis / कतार")}</dt><dd>{settings.redisLocation === "loopback" ? t("On this server", "इसी सर्वर पर") : t("Remote host", "रिमोट होस्ट")}</dd></div>
-        </dl>
-        <h3>{t("Stored by CareDesk", "CareDesk में सहेजा जाता है")}</h3>
-        <ul>{settings.disclosures.stored.map((entry, index) => <li key={index}>{entry}</li>)}</ul>
-        <h3>{t("May leave this server", "इस सर्वर से बाहर जा सकता है")}</h3>
-        <ul>{settings.disclosures.outbound.map((entry, index) => <li key={index}>{entry}</li>)}</ul>
-        <h3>{t("Not retained by CareDesk", "CareDesk में नहीं रखा जाता")}</h3>
-        <ul>{settings.disclosures.notStored.map((entry, index) => <li key={index}>{entry}</li>)}</ul>
-        <p className="privacy-help">{t("Redaction reduces identifying details; it does not make medical or financial text anonymous. The placeholder mapping stays on the server and is not included in provider requests or audit records.", "पहचान छिपाने से व्यक्तिगत विवरण कम होते हैं; स्वास्थ्य या वित्तीय टेक्स्ट पूरी तरह अनाम नहीं होता। प्लेसहोल्डर का मिलान सर्वर पर रहता है और प्रदाता अनुरोध या ऑडिट रिकॉर्ड में शामिल नहीं होता।")}</p>
+        <p>{t("Google sign-in and selected Drive/Gmail reads still use the network. Processing and storage stay on the CareDesk server.", "Google साइन-इन और चुने हुए Drive/Gmail पढ़ने के लिए नेटवर्क इस्तेमाल होता है। प्रक्रिया और डेटा संग्रह CareDesk सर्वर पर रहते हैं।")}</p>
+        <dl className="privacy-details"><div><dt>{t("Database", "डेटाबेस")}</dt><dd>{settings.databaseLocation === "loopback" ? t("Local PostgreSQL", "स्थानीय PostgreSQL") : t("Remote configuration — startup blocked", "रिमोट सेटिंग — शुरुआत रोकी गई")}</dd></div><div><dt>{t("Queue", "कतार")}</dt><dd>{settings.redisLocation === "loopback" ? t("Local Redis", "स्थानीय Redis") : t("Remote configuration — startup blocked", "रिमोट सेटिंग — शुरुआत रोकी गई")}</dd></div></dl>
+        <h3>{t("Stored by CareDesk", "CareDesk में सहेजा जाता है")}</h3><ul>{settings.disclosures.stored.map((entry, index) => <li key={index}>{entry}</li>)}</ul>
+        <h3>{t("Network activity", "नेटवर्क का उपयोग")}</h3><ul>{settings.disclosures.outbound.map((entry, index) => <li key={index}>{entry}</li>)}</ul>
+        <h3>{t("Not retained", "नहीं रखा जाता")}</h3><ul>{settings.disclosures.notStored.map((entry, index) => <li key={index}>{entry}</li>)}</ul>
       </section>
       <SenderAllowlist key={settings.senderAllowlist.join("\n")} settings={settings} />
-      <section className="privacy-section privacy-delete-section">
-        <div className="privacy-section-title"><Trash2 size={20} /><h2>{t("Delete your CareDesk data", "आपका CareDesk डेटा हटाएँ")}</h2></div>
-        <p>{t("Remove this account's family profiles, connections, records, excerpts, approvals and audit history. Original files and messages remain in Google. You will be signed out.", "इस खाते की परिवार प्रोफ़ाइल, कनेक्शन, रिकॉर्ड, अंश, अनुमतियाँ और ऑडिट इतिहास हटाएँ। मूल फ़ाइलें और ईमेल Google में रहेंगे। आप साइन आउट हो जाएँगे।")}</p>
-        <DeleteDataControl placement="settings" />
-      </section>
+      <section className="privacy-section privacy-delete-section"><div className="privacy-section-title"><Trash2 size={20} /><h2>{t("Delete your CareDesk data", "आपका CareDesk डेटा हटाएँ")}</h2></div><p>{t("Delete family profiles, source connections, records, excerpts, learned rules and audit history. Google originals remain. You will be signed out.", "परिवार प्रोफ़ाइल, स्रोत कनेक्शन, रिकॉर्ड, अंश, सीखे नियम और ऑडिट इतिहास हटाएँ। Google की मूल फ़ाइलें रहेंगी। आप साइन आउट हो जाएँगे।")}</p><DeleteDataControl placement="settings" /></section>
     </div>
-    <section className="privacy-section privacy-audit-section">
-      <div className="privacy-audit-heading"><div><h2>{t("External AI audit history", "बाहरी AI का ऑडिट इतिहास")}</h2><p>{t("Recent requests and blocked attempts. Times are shown in India Standard Time. The log stores a hash and byte count, never the sent text or placeholder mapping.", "हाल के अनुरोध और रोके गए प्रयास। समय भारतीय मानक समय में है। लॉग में हैश और बाइट संख्या रहती है; भेजा गया टेक्स्ट या प्लेसहोल्डर मिलान नहीं।")}</p></div><Button variant="secondary" busy={audit.isFetching} onClick={() => void audit.refetch()}><RefreshCw size={15} />{t("Refresh", "रीफ़्रेश")}</Button></div>
-      {audit.isLoading ? <Loading /> : audit.error ? <Notice>{errorMessage(audit.error)}</Notice> : !audit.data?.entries.length ? <p className="privacy-empty">{t("No AI requests are recorded in this audit history.", "इस ऑडिट इतिहास में कोई AI अनुरोध दर्ज नहीं है।")}</p> : <div className="privacy-audit-table-wrap"><table className="privacy-audit-table">
-        <thead><tr><th>{t("Document / purpose", "दस्तावेज़ / काम")}</th><th>{t("Provider / time (IST)", "प्रदाता / समय (IST)")}</th><th>{t("Payload record", "भेजे गए डेटा का रिकॉर्ड")}</th><th>{t("Status", "स्थिति")}</th></tr></thead>
-        <tbody>{audit.data.entries.map((entry) => <tr key={entry.id}>
-          <td><Link to={`/documents/${encodeURIComponent(entry.itemId)}`}>{t("Open document", "दस्तावेज़ खोलें")}</Link><small>{entry.purpose === "extraction" ? t("Extraction", "जानकारी निकालना") : t("Draft wording", "ड्राफ्ट की भाषा")}</small></td>
-          <td><strong>{entry.provider}</strong><small>{entry.model}</small><small>{privacyTimestamp(entry.createdAt, language)}</small></td>
-          <td><span>{entry.payloadBytes.toLocaleString(language === "hi" ? "hi-IN" : "en-IN")} {t("bytes", "बाइट")}</span><code className="privacy-hash">{entry.payloadSha256}</code></td>
-          <td><span className={`privacy-audit-status privacy-audit-${entry.status}`}>{entry.status}</span></td>
-        </tr>)}</tbody>
-      </table></div>}
-    </section>
+    <LearnedRules />
+    <details className="privacy-section"><summary>{t("Historical external-processing audit", "पुराना बाहरी प्रक्रिया ऑडिट")}</summary><p>{t("Read-only history from older releases. This version cannot create an external AI request. Times are shown in India Standard Time.", "पुराने संस्करणों का केवल पढ़ने योग्य इतिहास। यह संस्करण बाहरी AI अनुरोध नहीं बना सकता। समय भारतीय मानक समय में है।")}</p><Button variant="secondary" busy={audit.isFetching} onClick={() => void audit.refetch()}><RefreshCw size={15} />{t("Refresh history", "इतिहास रीफ़्रेश करें")}</Button>
+      {audit.error ? <Notice>{errorMessage(audit.error)}</Notice> : !audit.data?.entries.length ? <p>{t("No historical external requests recorded.", "कोई पुराना बाहरी अनुरोध दर्ज नहीं है।")}</p> : <div className="privacy-audit-table-wrap"><table className="privacy-audit-table"><thead><tr><th>{t("Document", "दस्तावेज़")}</th><th>{t("Provider / time", "प्रदाता / समय")}</th><th>{t("Payload hash / bytes", "डेटा हैश / बाइट")}</th><th>{t("Status", "स्थिति")}</th></tr></thead><tbody>{audit.data.entries.map((entry) => <tr key={entry.id}><td><Link to={`/documents/${encodeURIComponent(entry.itemId)}`}>{t("Open document", "दस्तावेज़ खोलें")}</Link></td><td>{entry.provider}<small>{privacyTimestamp(entry.createdAt, language)} IST</small></td><td><code className="privacy-hash">{entry.payloadSha256}</code><small>{entry.payloadBytes} {t("bytes", "बाइट")}</small></td><td>{entry.status}</td></tr>)}</tbody></table></div>}
+    </details>
   </div>;
 }

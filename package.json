@@ -9,6 +9,8 @@
     "build": "pnpm --filter @caredesk/shared build && pnpm --filter @caredesk/api build && pnpm --filter @caredesk/web build",
     "typecheck": "pnpm --filter @caredesk/shared build && pnpm -r typecheck",
     "test": "pnpm --filter @caredesk/shared build && pnpm --filter @caredesk/api build && pnpm --filter @caredesk/api test",
+    "eval:extraction": "pnpm --filter @caredesk/shared build && pnpm --filter @caredesk/api build && node scripts/eval-extraction.mjs",
+    "demo:phase2": "pnpm --filter @caredesk/shared build && pnpm --filter @caredesk/api build && pnpm --filter @caredesk/api exec vitest run test/phase2.e2e.test.ts --reporter verbose",
     "db:migrate": "node scripts/migrate.mjs",
     "secrets:generate": "node scripts/generate-secrets.mjs"
   },

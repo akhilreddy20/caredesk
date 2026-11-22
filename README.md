@@ -1,14 +1,16 @@
-# CareDesk — model-free paperwork processing with Supabase
+# CareDesk — model-free paperwork processing with PostgreSQL
 
 CareDesk turns selected family Google Drive files and Gmail messages into records, cross-source links, coverage gaps, mismatches and due-date actions. Uncertain OCR, names, dates and document types require human review.
 
 This repository contains application source and explicitly synthetic regression fixtures. Keep real family documents, Google credential downloads, private keys and populated environment files outside Git. The only tracked environment template is `.env.example`; copy it to a private `.env` for development or `.env.production` for the existing Docker deployment.
 
-**This release has one extractor, `LocalRulesExtractor`, and no LLM integration.** OCR, extraction, drafts and search run on the CareDesk application host. The selected Supabase PostgreSQL database stores retained records over verified TLS. Google OAuth, Drive and Gmail remain read-only integrations, and Redis runs locally or on the supplied private Docker network. Installing dependencies, Docker images and OCR language data is a separate setup step.
+**This release has one extractor, `LocalRulesExtractor`, and no LLM integration.** OCR, extraction, drafts and search run on the CareDesk application host. The selected Supabase or Amazon RDS PostgreSQL database stores retained records over verified TLS; loopback PostgreSQL is also supported. Google OAuth, Drive and Gmail remain read-only integrations, and Redis runs locally or on the supplied private Docker network. Installing dependencies, Docker images and OCR language data is a separate setup step.
 
 The flow is **Google sign-in → family/source selection → Sync and process → review uncertain fields → prioritized actions through `GET /api/actions`**. Review also provides English/Hindi template drafts and source-label learning. Settings shows the fixed no-AI policy, actual storage destination, sender domains, reusable correction rules, audit history and data deletion.
 
 Existing installations should follow [the Supabase Windows upgrade guide](docs/supabase-upgrade.md). For a live HTTPS application, follow [the deployment guide](docs/supabase-deployment.md). Supabase supplies the database; the Node API/frontend/worker and Redis still need a continuously running host. The source update does not create or deploy that host.
+
+For the temporary AWS event, follow [the event preparation guide](docs/aws-event-demo.md). This preparation adds RDS connection support, a fresh full-text database baseline that never installs pgvector, and a read-only CloudShell inventory. It does not provision resources, replace an existing workshop application, configure ingress, or deploy the repository.
 
 The [Phase 3 template patch](docs/phase3-templates.md) adds four file-based draft types with linked-source citations. Follow [its Windows upgrade guide](docs/phase3-templates-upgrade.md) when updating the Supabase release. The [Supabase verification report](docs/supabase-verification.md) records that earlier release's 581 application tests, five policy checks, startup observations and deployment limitations.
 
@@ -24,6 +26,7 @@ The [Phase 4 patch](docs/phase4-local-intake.md) adds metadata-only triage with 
 | `apps/api` | NestJS REST, Google OAuth, BullMQ, local readers/OCR, rules, corrections, linking, actions and keyword search |
 | `packages/shared` | Domain/Zod contracts, Indian date/amount utilities and correction-rule types |
 | `supabase/migrations` | Immutable sequential migrations; `0005_local_correction_rules.sql` adds local learning/audit and `0006_mask_vehicle_identifiers.sql` masks retained vehicle identifiers |
+| `supabase/baselines` | Fresh full-text schema baseline; existing databases retain their original migration history |
 | `fixtures/classifier-training.json` | Separate synthetic corpus for the local TF-IDF/logistic classifier |
 | `fixtures/local-only` | English/Hindi scans and separate correction-learning training/held-out fixtures |
 | `scripts/eval-extraction.mjs` | Same-fixture generic/profile/correction evaluation and a published synthetic report |
@@ -32,6 +35,7 @@ The [Phase 4 patch](docs/phase4-local-intake.md) adds metadata-only triage with 
 | `.env.example` | Complete configuration template with placeholders, local defaults and production overrides |
 | [`docs/supabase-deployment.md`](docs/supabase-deployment.md) | Current Supabase, production Docker, HTTPS and Google setup |
 | [`docs/supabase-upgrade.md`](docs/supabase-upgrade.md) | Windows patch/full-source upgrade and deliberate database selection |
+| [`docs/aws-event-demo.md`](docs/aws-event-demo.md), `scripts/aws-event-inspect.sh` | AWS event preparation, RDS TLS configuration and read-only existing-resource discovery |
 | [`docs/local-only-refactor.md`](docs/local-only-refactor.md) | Previous release's extraction architecture and measured fixture baseline |
 
 Earlier reports remain historical. Their former model modes and loopback-only storage restriction do not describe the current deployment policy.
@@ -39,7 +43,7 @@ Earlier reports remain historical. Their former model modes and loopback-only st
 ## 1. Prerequisites
 
 - Node.js **22.12 or newer** and pnpm **11.25.0** (`npm install --global pnpm@11.25.0` if needed).
-- A Supabase PostgreSQL connection and its trusted CA where required; use a direct or session-pooler endpoint on port 5432.
+- A PostgreSQL connection: Supabase direct/session pooler or an Amazon RDS endpoint on port 5432, with verified TLS and the correct CA; loopback PostgreSQL is available for development.
 - Docker with Compose for development Redis or the production application/Redis stack.
 - A Google Cloud project with a Web application OAuth client and test users.
 - **Native Tesseract with English (`eng`) and Hindi (`hin`) data** for scans/photos. Text PDFs, DOCX and emails work without OCR; unreadable content remains reviewable.
@@ -84,7 +88,9 @@ Open [http://localhost:5173](http://localhost:5173). The browser calls same-orig
 
 This development command starts Redis on loopback; PostgreSQL is the selected Supabase project. For optional entirely local development, the original Compose file still includes PostgreSQL: select its loopback URL, `DATABASE_SSL_MODE=disable`, an empty CA path and matching local password, then start its `postgres` service. The PostgreSQL image includes pgvector for historical migrations, although current search stores no embeddings. Preserve existing volumes during upgrades.
 
-Supabase direct/session PostgreSQL on port 5432 is supported with certificate verification. Arbitrary remote database hosts, transaction-pooler port 6543 and managed Redis hosts are not enabled. A new URL selects another database; it does not transfer or delete records. See [existing-data choices](docs/supabase-upgrade.md#3-keep-or-select-the-supabase-database-deliberately).
+Supabase direct/session PostgreSQL and standard Amazon RDS instance/cluster endpoints on port 5432 are supported with certificate verification. Only the exact configured storage socket is permitted at runtime. Arbitrary remote database hosts, transaction-pooler port 6543 and managed Redis hosts are not enabled. A new URL selects another database; it does not transfer or delete records. See [existing-data choices](docs/supabase-upgrade.md#3-keep-or-select-the-supabase-database-deliberately).
+
+For a fresh empty database, `pnpm db:migrate` applies the full-text baseline and the later numbered migrations without creating the vector extension. Existing installations keep their original checksum-verified migration chain; the baseline does not rewrite or remove it. See [migration behavior](docs/aws-event-demo.md#fresh-database-and-existing-installations).
 
 ## Environment variables
 

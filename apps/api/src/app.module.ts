@@ -18,12 +18,14 @@ import { SearchModule } from './search/search.module';
 import { DocumentsModule } from './documents/documents.module';
 import { PrivacyModule } from './privacy/privacy.module';
 import { DraftsModule } from './drafts/drafts.module';
+import { CaptureModule } from './capture/capture.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, envFilePath: resolve(__dirname, '../../../.env'), validate: validateEnv, cache: true }),
     CommonModule, UsersModule, AuthModule, FamilyModule, DriveModule, GmailModule, SourcesModule, IngestionModule,
     ExtractionModule, LinkingModule, ActionsModule, NotificationsModule, SearchModule, DocumentsModule, PrivacyModule, DraftsModule,
+    CaptureModule,
   ],
 })
 export class AppModule {}

@@ -1,0 +1,29 @@
+.evaluation-page { display: grid; gap: 22px; }
+.evaluation-page .page-heading { margin-bottom: 0; }
+.evaluation-run-meta { display: flex; align-items: center; justify-content: space-between; gap: 15px; color: #6b7c61; font-size: 12px; }
+.evaluation-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.evaluation-metric { display: flex; flex-direction: column; }
+.evaluation-metric-step { color: #506c4b; font-size: 14px; font-weight: 600; line-height: 1.6; }
+.evaluation-metric-value { display: block; color: #28583e; font-size: clamp(35px, 5vw, 52px); font-weight: 500; line-height: 1.35; margin-top: 15px; letter-spacing: -1.5px; }
+.evaluation-metric-label { color: #6b7c61; font-size: 12px; }
+.evaluation-metric > p { font-size: 12px; line-height: 1.8; margin-top: 14px; }
+.evaluation-ai-disclosure { display: flex; align-items: flex-start; gap: 13px; border: 1px solid #cbdcc3; border-radius: 12px; padding: 20px 23px; background: #eef5e9; color: #325b3f; }
+.evaluation-ai-disclosure > svg { flex-shrink: 0; margin-top: 2px; }
+.evaluation-ai-disclosure strong { font-size: 15px; line-height: 1.6; }
+.evaluation-ai-disclosure p { margin-top: 6px; font-size: 12px; line-height: 1.8; }
+.evaluation-ai-disclosure a { text-decoration: underline; text-underline-offset: 3px; }
+.evaluation-fixtures { display: flex; flex-wrap: wrap; gap: 10px 22px; margin: 17px 0; padding-left: 18px; color: #64785c; font-size: 12px; line-height: 1.7; }
+.evaluation-table { min-width: 650px; }
+.evaluation-table caption { text-align: left; color: #556e4d; font-size: 13px; font-weight: 600; padding: 0 14px 12px; }
+.evaluation-table tbody th { font-weight: 500; border-bottom: 1px solid #edf0e7; vertical-align: top; padding: 15px 14px; }
+.evaluation-method { margin-top: 22px; color: #68785f; font-size: 12px; line-height: 1.8; }
+.evaluation-method summary { cursor: pointer; color: #3b6047; font-weight: 600; }
+.evaluation-method p { margin-top: 12px; }
+.evaluation-method code { overflow-wrap: anywhere; }
+.evaluation-method ul { padding-left: 18px; margin-top: 12px; }
+.evaluation-method li { margin-top: 7px; }
+.evaluation-demo-steps { display: grid; gap: 15px; margin-top: 22px; padding-left: 22px; color: #5b7351; font-size: 13px; line-height: 1.9; }
+.evaluation-demo-steps strong, .evaluation-demo-steps span, .evaluation-demo-steps small { display: block; }
+.evaluation-demo-steps span, .evaluation-demo-steps small { font-size: 12px; }
+.evaluation-demo code { overflow-wrap: anywhere; }
+@media (max-width: 760px) { .evaluation-metrics { grid-template-columns: 1fr; gap: 13px; } .evaluation-run-meta { align-items: flex-start; flex-direction: column; } .evaluation-metric-value { margin-top: 8px; font-size: 42px; } .evaluation-ai-disclosure { padding: 18px; } }

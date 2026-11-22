@@ -1,0 +1,13 @@
+.capture-page { display: grid; gap: 22px; }
+.capture-quality { max-width: 860px; }
+.capture-quality input[type="file"] { display: block; width: 100%; max-width: 100%; padding: 12px; margin-top: 9px; font-size: 13px; }
+.capture-preview { margin-top: 22px; padding: 12px; border-radius: 10px; background: #f0f2ec; border: 1px solid #dce3d5; }
+.capture-preview img { display: block; margin: 0 auto; width: auto; max-width: 100%; max-height: 480px; object-fit: contain; border-radius: 4px; }
+.capture-result { margin-top: 17px; border-radius: 9px; padding: 16px; background: #f6f8f1; color: #435d42; }
+.capture-result > strong { display: flex; align-items: center; gap: 9px; font-size: 14px; }
+.capture-result > p, .capture-result li { font-size: 12px; line-height: 1.8; margin-top: 7px; color: #65745e; }
+.capture-result ul { padding-left: 20px; margin-top: 8px; }
+.capture-actions { display: flex; flex-wrap: wrap; gap: 11px; margin-top: 20px; }
+.capture-help { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; line-height: 1.8; color: #65745e; margin-top: 15px; }
+.capture-help svg { flex-shrink: 0; margin-top: 3px; }
+@media (max-width: 520px) { .capture-actions .button { flex: 1 1 100%; } .capture-preview { padding: 8px; } }

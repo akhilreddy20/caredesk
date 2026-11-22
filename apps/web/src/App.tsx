@@ -7,6 +7,8 @@ import {
   ShieldCheck,
   UsersRound,
   X,
+  Camera,
+  BarChart3,
 } from "lucide-react";
 import { useEffect, useState, type PropsWithChildren } from "react";
 import {
@@ -36,6 +38,8 @@ import { DocumentReviewPage } from "./pages/DocumentReviewPage";
 import { store } from "./store";
 import { DeleteDataControl, ProcessingModeBadge } from "./privacy-controls";
 import { SettingsPage } from "./pages/SettingsPage";
+import { EvaluationPage } from "./pages/EvaluationPage";
+import { CapturePage } from "./pages/CapturePage";
 
 function HomeRedirect() {
   const family = useGetFamilyQuery();
@@ -115,6 +119,12 @@ function AppLayout({ user, children }: PropsWithChildren<{ user: User }>) {
           <NavLink to="/settings" onClick={() => setMenuOpen(false)}>
             <ShieldCheck size={17} />
             {t("Privacy settings", "गोपनीयता सेटिंग्स")}
+          </NavLink>
+          <NavLink to="/capture" onClick={() => setMenuOpen(false)}>
+            <Camera size={17} />{t("Photo check", "तस्वीर जाँच")}
+          </NavLink>
+          <NavLink to="/evaluation" onClick={() => setMenuOpen(false)}>
+            <BarChart3 size={17} />{t("Evaluation", "मूल्यांकन")}
           </NavLink>
         </nav>
         <div className="header-right">
@@ -210,6 +220,8 @@ export function App() {
             <Route path="/onboarding" element={<OnboardingPage />} />
             <Route path="/sources" element={<SourcesPage />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/capture" element={<CapturePage />} />
+            <Route path="/evaluation" element={<EvaluationPage />} />
             <Route path="/documents/:id" element={<DocumentReviewPage />} />
             <Route
               path="*"

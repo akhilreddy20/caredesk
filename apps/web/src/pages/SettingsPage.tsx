@@ -37,7 +37,7 @@ function SenderAllowlist({ settings }: { settings: PrivacySettings }) {
   };
   return <form className="privacy-section" onSubmit={(event) => void save(event)}>
     <div className="privacy-section-title"><FileText size={20} /><h2>{t("Sender allow-list", "अनुमत प्रेषकों के डोमेन")}</h2></div>
-    <p>{t("Triage uses document keywords and these exact sender domains. A matching sender is a useful signal, not proof that an email is genuine. No model classifies your inbox.", "दस्तावेज़ की छँटाई में कीवर्ड और ये सही प्रेषक डोमेन इस्तेमाल होते हैं। डोमेन मिलना एक संकेत है, ईमेल असली होने का प्रमाण नहीं। इनबॉक्स की छँटाई कोई मॉडल नहीं करता।")}</p>
+    <p>{t("Triage uses these exact sender domains, subject or filename keywords, file type and a content-hash cache. A matching sender is a useful signal, not proof that an email is genuine. No model classifies your inbox.", "दस्तावेज़ की छँटाई में ये सही प्रेषक डोमेन, विषय या फ़ाइल नाम के कीवर्ड, फ़ाइल प्रकार और सामग्री के हैश का कैश इस्तेमाल होता है। डोमेन मिलना एक संकेत है, ईमेल असली होने का प्रमाण नहीं। इनबॉक्स की छँटाई कोई मॉडल नहीं करता।")}</p>
     <label className="field-label" htmlFor="sender-allowlist">{t("One domain per line", "हर पंक्ति में एक डोमेन")}</label>
     <textarea id="sender-allowlist" rows={4} value={domains} onChange={(event) => { setDomains(event.target.value); setSaved(false); }} disabled={state.isLoading} placeholder="insurer.example" autoCapitalize="none" spellCheck={false} aria-describedby="sender-allowlist-help" />
     <small id="sender-allowlist-help">{t("Leave empty to trust no sender domain. Subdomains need their own entry.", "किसी डोमेन को अनुमति न देनी हो तो खाली रखें। सबडोमेन अलग से जोड़ें।")}</small>
@@ -87,6 +87,10 @@ export function SettingsPage() {
     <div className="privacy-settings-grid">
       <section className="privacy-section">
         <div className="privacy-section-title"><ShieldCheck size={21} /><h2>{t("No language models or external AI", "कोई भाषा मॉडल या बाहरी AI नहीं")}</h2></div>
+        <p><span className="processing-mode-badge"><ShieldCheck size={14} aria-hidden="true" />{settings.localOnly && settings.extractionMode === "rules" && !settings.externalAiEffective
+          ? t("Processing: fully local", "प्रक्रिया: पूरी तरह स्थानीय")
+          : t("Processing status unavailable", "प्रक्रिया की स्थिति उपलब्ध नहीं")}</span></p>
+        <p>{t("Local processing means OCR and rules run on the CareDesk application server. Your configured Supabase database can still store the records listed below. This does not mean that all data stays on your phone or computer.", "स्थानीय प्रक्रिया का मतलब है कि OCR और नियम CareDesk ऐप सर्वर पर चलते हैं। नीचे दिए गए रिकॉर्ड आपके चुने हुए Supabase डेटाबेस में सहेजे जा सकते हैं। इसका मतलब यह नहीं है कि सारा डेटा केवल आपके फ़ोन या कंप्यूटर पर रहता है।")}</p>
         <div className="privacy-current-mode"><span>{t("Extraction", "जानकारी निकालना")}</span><strong>{t("Server rules + OCR", "सर्वर नियम + OCR")}</strong></div>
         <p>{t("There is no setting, document approval or API key that enables a language model. Older approvals cannot be used. Uncertain fields stay in review instead of producing confident alerts.", "कोई सेटिंग, दस्तावेज़ अनुमति या API कुंजी भाषा मॉडल चालू नहीं कर सकती। पुरानी अनुमतियाँ उपयोग नहीं हो सकतीं। अस्पष्ट फ़ील्ड निश्चित अलर्ट बनाने के बजाय समीक्षा में रहती हैं।")}</p>
         <dl className="privacy-details"><div><dt>{t("OCR on app server", "ऐप सर्वर पर OCR")}</dt><dd>{settings.ocrEnabled ? t("Enabled — English and Hindi", "चालू — अंग्रेज़ी और हिन्दी") : t("Disabled — scans need review", "बंद — स्कैन की समीक्षा ज़रूरी")}</dd></div><div><dt>{t("Language models", "भाषा मॉडल")}</dt><dd>{t("Unavailable", "उपलब्ध नहीं")}</dd></div></dl>
@@ -95,7 +99,7 @@ export function SettingsPage() {
         <div className="privacy-section-title"><Database size={21} /><h2>{t("Where your data goes", "आपका डेटा कहाँ जाता है")}</h2></div>
         <p>{t("Your browser connects to the CareDesk app server. The server reads selected Google Drive and Gmail sources and processes them with OCR and rules. Extracted records and short excerpts are stored in the configured PostgreSQL database, which can be hosted on Supabase.", "आपका ब्राउज़र CareDesk ऐप सर्वर से जुड़ता है। सर्वर चुने हुए Google Drive और Gmail स्रोत पढ़कर OCR और नियमों से जानकारी निकालता है। निकाले गए रिकॉर्ड और छोटे अंश चुने हुए PostgreSQL डेटाबेस में सहेजे जाते हैं, जो Supabase पर हो सकता है।")}</p>
         <dl className="privacy-details"><div><dt>{t("Database", "डेटाबेस")}</dt><dd>{settings.databaseLocation === "loopback" ? t("PostgreSQL on the app server", "ऐप सर्वर पर PostgreSQL") : t("Hosted Supabase PostgreSQL", "Supabase पर PostgreSQL")}</dd></div><div><dt>{t("Queue", "कतार")}</dt><dd>{settings.redisLocation === "loopback" ? t("Redis on the app server", "ऐप सर्वर पर Redis") : t("Private Redis in this deployment", "इस डिप्लॉयमेंट का निजी Redis")}</dd></div></dl>
-        <h3>{t("Stored by CareDesk", "CareDesk में सहेजा जाता है")}</h3><ul>{settings.disclosures.stored.map((entry, index) => <li key={index}>{entry}</li>)}</ul>
+        <h3>{t("What CareDesk stores", "CareDesk क्या सहेजता है")}</h3><ul>{settings.disclosures.stored.map((entry, index) => <li key={index}>{entry}</li>)}</ul>
         <h3>{t("Network activity", "नेटवर्क का उपयोग")}</h3><ul>{settings.disclosures.outbound.map((entry, index) => <li key={index}>{entry}</li>)}</ul>
         <h3>{t("Not retained", "नहीं रखा जाता")}</h3><ul>{settings.disclosures.notStored.map((entry, index) => <li key={index}>{entry}</li>)}</ul>
       </section>

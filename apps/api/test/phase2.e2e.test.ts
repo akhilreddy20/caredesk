@@ -405,7 +405,12 @@ describe('Phase 2: actual local parsers, HTTP, PostgreSQL, and no AI providers',
     const follower = (await items()).find((item) => item.externalId === 'fresh-provider-notice')!;
     const applied = await request(server).get(`/api/documents/${follower.id}`).set(headers()).expect(200);
     expect(applied.body.extraction.fields.expiry_date).toBe('2026-12-28');
+    expect(applied.body.extraction.fields.expiry_date).not.toBe('2026-12-20');
     expect(applied.body.extraction.fields.processing.appliedRuleIds).toEqual([rules[0].id]);
+    console.log('CORRECTION MOMENT — synthetic records through the real HTTP correction API');
+    console.log(`1. First notice expiry: ${before.body.extraction.fields.expiry_date ?? 'unknown'}. Confirm the source date: 20/12/2026.`);
+    console.log(`2. Learn the label "${rules[0].label}" for ${rules[0].scopeKey}; the rule stores no literal date.`);
+    console.log(`3. Next notice from the same sender: ${applied.body.extraction.fields.expiry_date}. Expected: 2026-12-28; the new date was read from that notice.`);
     const audit = (await request(server).get('/api/correction-rules/audit').set(headers()).expect(200)).body.entries;
     expect(audit.some((entry: { event: string }) => entry.event === 'applied')).toBe(true);
     const stranger = await account();
@@ -417,6 +422,7 @@ describe('Phase 2: actual local parsers, HTTP, PostgreSQL, and no AI providers',
     const removed = await request(server).get(`/api/documents/${follower.id}`).set(headers()).expect(200);
     expect(removed.body.extraction.fields.expiry_date).toBeNull();
     expect(removed.body.extraction.fields.processing.appliedRuleIds).toEqual([]);
+    console.log(`4. Delete the learned rule and reprocess: the unrecognized expiry returns to unknown. Outbound AI requests: ${externalCalls.length}.`);
     const deleted = (await request(server).get('/api/correction-rules/audit').set(headers()).expect(200)).body.entries;
     expect(deleted.some((entry: { event: string; ruleId: string | null }) => entry.event === 'deleted' && entry.ruleId === null)).toBe(true);
     expect(externalCalls).toEqual([]);

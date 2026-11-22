@@ -309,6 +309,12 @@ function reviewReason(reason: string, t: (en: string, hi: string) => string): st
     document_read_warning: ["Some document text may be incomplete.", "दस्तावेज़ का कुछ टेक्स्ट अधूरा हो सकता है।"],
     ocr_unavailable: ["Local OCR is unavailable. Open the source and enter missing fields.", "स्थानीय OCR उपलब्ध नहीं है। स्रोत खोलकर अधूरी जानकारी भरें।"],
     classification_uncertain: ["The document type is uncertain. Check it against the original.", "दस्तावेज़ का प्रकार स्पष्ट नहीं है। मूल स्रोत से मिलान करें।"],
+    file_type_missing: ["The source did not provide a file type. Check the original before using its fields.", "स्रोत से फ़ाइल का प्रकार नहीं मिला। जानकारी इस्तेमाल करने से पहले मूल देखें।"],
+    file_type_unsupported: ["The source file type is not supported for automatic triage.", "इस फ़ाइल प्रकार की स्वचालित छँटाई समर्थित नहीं है।"],
+    file_type_mismatch: ["The filename and reported file type disagree. Check the original.", "फ़ाइल नाम और बताया गया प्रकार मेल नहीं खाते। मूल जाँचें।"],
+    document_metadata_missing: ["The source has no usable subject or filename.", "स्रोत में उपयोगी विषय या फ़ाइल नाम नहीं है।"],
+    no_supported_document_keywords: ["The subject or filename did not identify a supported document type.", "विषय या फ़ाइल नाम से दस्तावेज़ का प्रकार पहचाना नहीं गया।"],
+    ocr_low_confidence: ["The photo text is unclear. Retake it in even light and review the fields.", "तस्वीर की लिखावट स्पष्ट नहीं है। समान रोशनी में फिर लें और जानकारी जाँचें।"],
   };
   const label = known[reason];
   return label ? t(...label) : reason.replaceAll("_", " ");
@@ -329,6 +335,13 @@ export function DocumentReviewPage() {
     </div>
   );
   const originalLink = safeExternalLink(record.item.externalLink);
+  const imageSource = record.item.mimeType.startsWith("image/");
+  const ocrConfidence = record.extraction?.fields.processing?.ocrConfidence;
+  const ocrUnavailable = record.item.reviewReasons.some(reason => ["ocr_disabled", "ocr_unavailable", "ocr_worker_unavailable",
+    "ocr_languages_unavailable", "ocr_timeout", "ocr_failed", "ocr_output_limit", "ocr_input_unavailable"].includes(reason));
+  const noReadableText = record.item.reviewReasons.includes("no_readable_text");
+  const photoNeedsRetake = record.current && imageSource && !ocrUnavailable
+    && ((typeof ocrConfidence === "number" && ocrConfidence < 0.7) || noReadableText || record.item.reviewReasons.includes("ocr_low_confidence"));
   return (
     <div className="document-review-page">
       <Link to="/sources" className="review-back"><ArrowLeft size={15} />{t("Back to sources", "स्रोतों पर लौटें")}</Link>
@@ -385,13 +398,20 @@ export function DocumentReviewPage() {
           {record.extraction?.fields.processing && <section className="review-card">
             <h2>{t("Local extraction confidence", "स्थानीय जानकारी का विश्वास स्तर")}</h2>
             <dl className="review-metadata">
-              <div><dt>{t("OCR", "OCR")}</dt><dd>{record.extraction.fields.processing.ocrConfidence === null ? t("Text source", "टेक्स्ट स्रोत") : `${Math.round(record.extraction.fields.processing.ocrConfidence * 100)}%`}</dd></div>
+              <div><dt>{t("OCR", "OCR")}</dt><dd>{record.extraction.fields.processing.ocrConfidence === null
+                ? imageSource ? noReadableText && !ocrUnavailable ? t("No readable text", "पढ़ने योग्य लिखावट नहीं मिली") : t("OCR unavailable", "OCR उपलब्ध नहीं है")
+                  : t("Text source", "टेक्स्ट स्रोत")
+                : `${Math.round(record.extraction.fields.processing.ocrConfidence * 100)}%`}</dd></div>
               <div><dt>{t("Document type", "दस्तावेज़ का प्रकार")}</dt><dd>{Math.round(record.extraction.fields.processing.classificationConfidence * 100)}%</dd></div>
               <div><dt>{t("Label match", "लेबल का मिलान")}</dt><dd>{Math.round(record.extraction.fields.processing.labelStrength * 100)}%</dd></div>
               <div><dt>{t("Candidate agreement", "मिले मानों की सहमति")}</dt><dd>{Math.round(record.extraction.fields.processing.candidateAgreement * 100)}%</dd></div>
             </dl>
             <small>{t("These are local heuristic scores, not a guarantee that a field is correct.", "ये स्थानीय नियमों के स्कोर हैं; जानकारी सही होने की गारंटी नहीं।")}</small>
           </section>}
+          {photoNeedsRetake && <Notice tone="info">
+            {t("Retake recommended: hold steady, avoid shadows and keep the whole page visible. A clearer photo can help local OCR.", "तस्वीर फिर से लें: स्थिर रखें, छाया से बचें और पूरा पन्ना दिखाएँ। स्पष्ट तस्वीर स्थानीय OCR में मदद कर सकती है।")}
+            {" "}<Link to="/capture">{t("Check a clearer photo", "स्पष्ट तस्वीर जाँचें")}</Link>
+          </Notice>}
           {!!record.links.length && <section className="review-card">
             <h2>{t("Related records", "संबंधित रिकॉर्ड")}</h2>
             <ul className="review-related-records">{record.links.map((link) => <li key={link.id}>

@@ -10,10 +10,11 @@
     "start": "node apps/api/dist/main.js",
     "build": "pnpm check:no-ai && pnpm --filter @caredesk/shared build && pnpm --filter @caredesk/api build && pnpm --filter @caredesk/web build",
     "typecheck": "pnpm --filter @caredesk/shared build && pnpm -r typecheck",
-    "test": "pnpm check:no-ai && node --test scripts/check-no-ai.test.mjs && pnpm --filter @caredesk/shared build && pnpm --filter @caredesk/api build && pnpm --filter @caredesk/api test",
+    "test": "pnpm check:no-ai && node --test scripts/check-no-ai.test.mjs && node --experimental-strip-types --test apps/web/src/capture/image-quality.test.ts && pnpm --filter @caredesk/shared build && pnpm --filter @caredesk/api build && pnpm --filter @caredesk/api test",
     "eval:extraction": "pnpm check:no-ai && pnpm --filter @caredesk/shared build && pnpm --filter @caredesk/api build && node scripts/eval-extraction.mjs",
-    "eval:caredesk": "pnpm eval:extraction",
+    "eval:caredesk": "pnpm eval:extraction --publish",
     "demo:phase2": "pnpm --filter @caredesk/shared build && pnpm --filter @caredesk/api build && pnpm --filter @caredesk/api exec vitest run test/phase2.e2e.test.ts --reporter verbose",
+    "demo:correction": "pnpm check:no-ai && pnpm --filter @caredesk/shared build && pnpm --filter @caredesk/api build && pnpm --filter @caredesk/api exec vitest run test/phase2.e2e.test.ts -t \"learns a verified label\" --reporter verbose",
     "db:migrate": "node scripts/migrate.mjs",
     "secrets:generate": "node scripts/generate-secrets.mjs"
   },

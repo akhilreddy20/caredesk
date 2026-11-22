@@ -26,6 +26,8 @@ import type {
   DraftLanguage,
   DocumentDraft,
   DraftTemplateLanguage,
+  EvaluationReportResponse,
+  CapturePreviewResult,
 } from "@caredesk/shared";
 
 export type PrivacySettingsPatch = Pick<PrivacySettings, "localOnly" | "allowExternalAi" | "senderAllowlist">;
@@ -139,6 +141,20 @@ export const careDeskApi = createApi({
     }),
     getDraftLanguages: builder.query<{ languages: DraftTemplateLanguage[] }, void>({
       query: () => "/documents/drafts/languages",
+    }),
+    getEvaluationReport: builder.query<EvaluationReportResponse, void>({
+      query: () => "/evaluation/report",
+    }),
+    previewCapture: builder.mutation<CapturePreviewResult, {
+      selectionId: string; channel: "camera" | "whatsapp"; image: File;
+    }>({
+      query: ({ selectionId, channel, image }) => {
+        const body = new FormData();
+        body.append("selectionId", selectionId);
+        body.append("channel", channel);
+        body.append("image", image);
+        return { url: "/capture/preview", method: "POST", body };
+      },
     }),
     getCorrectionRules: builder.query<{ rules: CorrectionRule[] }, void>({
       query: () => "/correction-rules", providesTags: ["CorrectionRules"],
@@ -256,6 +272,8 @@ export const {
   useReprocessDocumentMutation,
   useGetDocumentDraftQuery,
   useGetDraftLanguagesQuery,
+  useGetEvaluationReportQuery,
+  usePreviewCaptureMutation,
   useUpdateMeMutation,
   useDeleteMeMutation,
   useLogoutMutation,

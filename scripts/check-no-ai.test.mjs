@@ -40,6 +40,28 @@ test('manifest aliases, transitive lock entries and installed SDKs are detected'
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test('event storage verification is checked for AI SDKs and endpoints', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'caredesk-no-ai-scripts-'));
+  try {
+    await mkdir(join(root, 'scripts'));
+    await writeFile(join(root, 'package.json'), '{}');
+    await writeFile(join(root, 'pnpm-lock.yaml'), 'packages: {}\n');
+    await writeFile(join(root, 'scripts/storage-policy.cjs'), 'module.exports = {};');
+    const withoutVerifier = await inspectRepository(root);
+    assert.deepEqual(withoutVerifier.failures, []);
+    assert.equal(withoutVerifier.sourceCount, 1);
+
+    await writeFile(join(root, 'scripts/verify-event-storage.mjs'), [
+      'import Client from "openai";',
+      'const endpoint = "https://api.anthropic.com/v1/messages";',
+    ].join('\n'));
+    const withVerifier = await inspectRepository(root);
+    assert.equal(withVerifier.sourceCount, 2);
+    assert.ok(withVerifier.failures.some((entry) => entry.includes('scripts/verify-event-storage.mjs:1: AI SDK import is forbidden.')));
+    assert.ok(withVerifier.failures.some((entry) => entry.includes('scripts/verify-event-storage.mjs:2: Language-model endpoint is forbidden.')));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('migration startup rejects unapproved destinations, URL overrides and unverified Supabase TLS before connecting', async () => {
   const script = fileURLToPath(new URL('./migrate.mjs', import.meta.url));
   // The copied CLI resolves .env in an empty synthetic root, never the developer's

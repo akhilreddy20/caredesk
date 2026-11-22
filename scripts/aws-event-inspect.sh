@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Read-only discovery for the temporary us-west-2 workshop account.
-# Run in AWS CloudShell. Its AWS CLI uses the existing console session.
+# Run in a Linux terminal with the AWS CLI and authorized event credentials.
+# An existing SSM session can use its instance role; CloudShell is optional.
 # Selected fields intentionally exclude user data, credentials, full tags,
 # CloudFront custom headers, environment values and document contents.
 set -u
 
 if ! command -v aws >/dev/null 2>&1; then
-  printf '%s\n' 'AWS CLI was not found. Run this script in the AWS Console CloudShell.' >&2
+  printf '%s\n' 'AWS CLI was not found. Inspect these fields in the AWS Console, or use a terminal with the CLI and authorized event credentials.' >&2
   exit 1
 fi
 
@@ -34,6 +35,12 @@ inspect 'Systems Manager connection status' \
   aws ssm describe-instance-information \
     --region us-west-2 \
     --query 'InstanceInformationList[].{Id:InstanceId,Status:PingStatus,OS:PlatformName,Version:PlatformVersion}' \
+    --output json --no-cli-pager
+
+inspect 'EBS volume encryption and attachments in us-west-2' \
+  aws ec2 describe-volumes \
+    --region us-west-2 \
+    --query 'Volumes[].{Id:VolumeId,Encrypted:Encrypted,SizeGiB:Size,Type:VolumeType,AttachedTo:Attachments[].InstanceId}' \
     --output json --no-cli-pager
 
 inspect 'CloudFront domains and origin settings' \

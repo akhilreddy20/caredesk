@@ -1,5 +1,7 @@
 # CareDesk preparation for a temporary AWS event
 
+**For the hackathon demo without a separate RDS charge, use [PostgreSQL on the existing server](aws-event-no-rds.md). Cancel an unsubmitted RDS creation form.** The RDS instructions below remain optional background for a separately chosen managed database; they are not required for that demo path.
+
 ## Current status
 
 This is a compatibility and discovery update, not a completed AWS deployment. It adds certificate-verified RDS endpoint support, a fresh database baseline without pgvector, accurate RDS storage disclosures, and a read-only resource inventory. It does not create AWS resources, replace a workshop application, configure a public endpoint, or push code to GitHub.
@@ -10,19 +12,20 @@ The event exposes `us-west-2` and `us-east-1`. The main demo region is `us-west-
 
 ## Inspect the existing resources
 
-From the AWS Console in Oregon, open **CloudShell** at the bottom of the console and use its Bash shell. CloudShell uses the current console sign-in and already includes the AWS CLI. It is an administration terminal, not a persistent host for CareDesk.
+Use an existing Linux administration terminal with the AWS CLI and authorized event credentials. The working **SSM Session Manager** terminal is suitable when its instance role permits the reads. CloudShell is another option only if it opens successfully; the reported workshop CloudShell permission error does not need to be solved to operate the existing server. Neither a running SSM session nor an installed CLI guarantees permission for every inventory request.
 
-If this source checkout is available in CloudShell, run:
+From the source checkout, run:
 
 ```bash
 bash scripts/aws-event-inspect.sh
 ```
 
-Otherwise paste the script contents into CloudShell. Do not paste Bash commands into the Windows PowerShell session. The script performs only these AWS reads:
+Do not paste Bash commands into the Windows PowerShell session. The script performs only these AWS reads:
 
 | Command | Selected information |
 | --- | --- |
 | `ec2 describe-instances` | Instance ID, Name/stack tags, type, architecture, OS category, image, network and instance profile |
+| `ec2 describe-volumes` | Volume ID, encryption flag, size, type and attached instance IDs |
 | `ssm describe-instance-information` | Instance ID, connection status and OS details |
 | `cloudfront list-distributions` | Full generated domain, origins, origin protocol and cache/request policy IDs |
 

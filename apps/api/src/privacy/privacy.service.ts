@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { privacySettingsPatchSchema, type AiAuditEntry, type AiAuditResponse, type AiPurpose,
   type DocumentAiStatus, type ExternalAiApproval, type PrivacySettings } from '@caredesk/shared';
 import { DatabaseService } from '../common/database.service';
-import { databaseTarget } from '../../../../scripts/storage-policy.cjs';
+import { databaseTarget, redisTarget } from '../../../../scripts/storage-policy.cjs';
 
 interface SettingsRow { sender_allowlist: string[] }
 interface ItemRow { id: string; content_version: string; correction_version: number; in_scope: boolean; status: DocumentAiStatus['status'] }
@@ -27,15 +27,16 @@ export class PrivacyService {
     const redisLocation = this.location('REDIS_URL');
     const databaseProvider = databaseTarget(this.config.getOrThrow<string>('DATABASE_URL'),
       this.config.get<'verify-full' | 'disable'>('DATABASE_SSL_MODE', 'verify-full')).location;
+    const redisUsesTls = redisTarget(this.config.getOrThrow<string>('REDIS_URL')).tls;
     const databaseName = databaseProvider === 'rds' ? 'Amazon RDS PostgreSQL' : 'Supabase PostgreSQL';
     return {
       extractionMode: 'rules', localOnly: true, allowExternalAi: false, globalLocalOnly: true,
       externalAiEffective: false, externalConfigured: false, externalProviderConfigured: false,
       externalProvider: null, externalModel: null, hybridThreshold: 0.7, localModelEndpoint: '',
       senderAllowlist: row.sender_allowlist, databaseLocation, redisLocation,
-      // This legacy field describes persistent PostgreSQL storage. Private
-      // Docker DNS for Redis does not mean records are hosted off this server.
-      storageMode: databaseLocation === 'loopback' ? 'local' : 'remote',
+      // Location retains its existing socket enum. A non-loopback Docker
+      // service still stores records on this deployment's application host.
+      storageMode: ['loopback', 'private-docker'].includes(databaseProvider) ? 'local' : 'remote',
       ocrEnabled: this.config.get<boolean>('OCR_ENABLED', true),
       disclosures: {
         stored: [
@@ -55,11 +56,13 @@ export class PrivacyService {
         ],
         outbound: [
           'Google receives read-only OAuth requests, selected folder/message IDs and Gmail search queries. Google returns selected source content.',
-          databaseLocation === 'remote'
+          databaseProvider === 'private-docker'
+            ? 'Stored records go over verified TLS to private PostgreSQL on the CareDesk app server’s Docker network. This is server storage, not storage on your device.'
+            : databaseLocation === 'remote'
             ? `Stored account and family data, extracted records, short excerpts, learned rules and audit history are sent over verified TLS to the configured ${databaseName} database.`
             : 'Stored records go to PostgreSQL on the app server’s loopback interface. This is server storage, not storage on your device.',
           redisLocation === 'remote'
-            ? 'Queue account/item/revision IDs and job state go to private Redis on this deployment’s Docker network. Original files and full email bodies are not queued.'
+            ? `Queue account/item/revision IDs and job state go ${redisUsesTls ? 'over verified TLS ' : ''}to private Redis on this deployment’s Docker network. Original files and full email bodies are not queued.`
             : 'Queue account/item/revision IDs and job state go to Redis on the app server’s loopback interface. Original files and full email bodies are not queued.',
           'Your browser receives the account, family and document records needed for CareDesk pages, plus any template drafts you request.',
           'OCR, classification, field extraction, linking, actions and template rendering run on the CareDesk app server. No language model or external AI service receives content.',

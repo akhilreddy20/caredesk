@@ -98,6 +98,29 @@ describe('AI-free Google and configured-storage network boundary', () => {
     expect(() => socket.connect({ host: '::1', port: 5432 })).toThrow('blocked');
     expect(original).toHaveBeenCalledTimes(1);
   });
+  it('permits only configured Docker storage sockets without allowing HTTP, peer overrides or other private hosts', () => {
+    const socket = new net.Socket();
+    const original = vi.spyOn(net.Socket.prototype, 'connect').mockReturnValue(socket);
+    const options = { databaseUrl: 'postgres://caredesk:synthetic-only@postgres:5432/caredesk',
+      databaseSslMode: 'verify-full' as const, redisUrl: 'rediss://:synthetic-only@redis:6379' };
+    restore = installNetworkGuard(options);
+    expect(() => socket.connect({ host: 'postgres', port: 5432 })).not.toThrow();
+    expect(() => socket.connect({ host: 'redis', port: 6379 })).not.toThrow();
+    for (const [host, port] of [['postgres', 443], ['postgres', 5433], ['redis', 6380], ['redis', 5432],
+      ['postgres.external.test', 5432], ['redis.external.test', 6379], ['another-db', 5432],
+      ['10.0.0.2', 5432], ['127.0.0.1', 5432], ['api.anthropic.com', 443]] as const) {
+      expect(() => socket.connect({ host, port })).toThrow('blocked');
+    }
+    for (const [host, port] of [['postgres', 5432], ['redis', 6379]] as const) {
+      expect(() => socket.connect({ host, port, rejectUnauthorized: false } as net.NetConnectOpts)).toThrow('blocked');
+      expect(() => socket.connect({ host, port, servername: 'external.test' } as net.NetConnectOpts)).toThrow('blocked');
+      expect(() => socket.connect({ host, port, lookup: (() => undefined) as unknown as typeof import('node:dns').lookup })).toThrow('blocked');
+    }
+    for (const value of ['https://postgres:5432', 'http://redis:6379', 'https://api.anthropic.com/v1/messages']) {
+      expect(() => assertHttpAllowed(value, options)).toThrow('blocked');
+    }
+    expect(original).toHaveBeenCalledTimes(2);
+  });
   it('permits only the configured RDS socket, without allowing AWS HTTP or other database hosts', () => {
     const socket = new net.Socket();
     const original = vi.spyOn(net.Socket.prototype, 'connect').mockReturnValue(socket);
@@ -124,7 +147,10 @@ describe('AI-free Google and configured-storage network boundary', () => {
     { databaseUrl: 'postgres://postgres:secret@localhost:5432/postgres?sslmode=no-verify' },
     { databaseUrl: 'postgres://caredesk:synthetic-only@caredesk-demo.abcdefghijkl.us-west-2.rds.amazonaws.com:5432/caredesk', databaseSslMode: 'disable' as const },
     { databaseUrl: 'postgres://caredesk:synthetic-only@caredesk-demo.abcdefghijkl.us-west-2.rds.amazonaws.com:5432/caredesk?host=external.test' },
+    { databaseUrl: 'postgres://caredesk:synthetic-only@postgres:5432/caredesk', databaseSslMode: 'disable' as const },
+    { databaseUrl: 'postgres://caredesk:synthetic-only@postgres:5432/caredesk?host=external.test' },
     { redisUrl: 'redis://redis:6379?host=external.test' },
+    { redisUrl: 'rediss://redis:6379?rejectUnauthorized=false' },
     { redisUrl: 'rediss://cache.example.test:6379' },
   ])('rejects unapproved storage configuration before installing a guard', (options) => {
     const priorFetch = globalThis.fetch;

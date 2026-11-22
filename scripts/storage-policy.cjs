@@ -38,12 +38,18 @@ function databaseTarget(value, sslMode = 'verify-full') {
   if (!['verify-full', 'disable'].includes(sslMode)) throw new Error('DATABASE_SSL_MODE must be verify-full or disable.');
   const { hostname, port } = parseUrl(value, 'DATABASE_URL', ['postgres:', 'postgresql:'], 5432);
   if (LOOPBACK_HOSTS.has(hostname)) return { hostname, port, location: 'loopback', tls: sslMode === 'verify-full' };
+  // The event Compose stack exposes this exact service only on a private network.
+  // A service name does not prove isolation: verified TLS authenticates its peer.
+  if (hostname === 'postgres' && port === 5432) {
+    if (sslMode !== 'verify-full') throw new Error('Docker PostgreSQL requires DATABASE_SSL_MODE=verify-full.');
+    return { hostname, port, location: 'private-docker', tls: true };
+  }
   if (isRdsPostgresHost(hostname) && port === 5432) {
     if (sslMode !== 'verify-full') throw new Error('Amazon RDS requires DATABASE_SSL_MODE=verify-full.');
     return { hostname, port, location: 'rds', tls: true };
   }
   if (!(SUPABASE_DIRECT.test(hostname) || SUPABASE_POOLER.test(hostname)) || port !== 5432) {
-    throw new Error('DATABASE_URL must use loopback PostgreSQL, a configured Supabase direct/session-pooler host, or a standard Amazon RDS endpoint on port 5432.');
+    throw new Error('DATABASE_URL must use loopback PostgreSQL, the private Docker service postgres:5432, a configured Supabase direct/session-pooler host, or a standard Amazon RDS endpoint on port 5432.');
   }
   if (sslMode !== 'verify-full') throw new Error('Hosted Supabase requires DATABASE_SSL_MODE=verify-full.');
   return { hostname, port, location: 'supabase', tls: true };
@@ -52,7 +58,7 @@ function databaseTarget(value, sslMode = 'verify-full') {
 function redisTarget(value) {
   const { url, hostname, port } = parseUrl(value, 'REDIS_URL', ['redis:', 'rediss:'], 6379);
   if (LOOPBACK_HOSTS.has(hostname)) return { hostname, port, location: 'loopback', tls: url.protocol === 'rediss:' };
-  if (hostname === 'redis' && port === 6379 && url.protocol === 'redis:') return { hostname, port, location: 'private-docker', tls: false };
+  if (hostname === 'redis' && port === 6379) return { hostname, port, location: 'private-docker', tls: url.protocol === 'rediss:' };
   throw new Error('REDIS_URL must use loopback Redis or the private Docker service redis:6379.');
 }
 

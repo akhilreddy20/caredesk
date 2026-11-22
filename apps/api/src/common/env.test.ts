@@ -42,6 +42,12 @@ describe('AI-free startup and approved storage configuration', () => {
     expect(validateEnv({ ...environment, DATABASE_URL: url, DATABASE_SSL_MODE: 'verify-full', REDIS_URL: 'redis://redis:6379' }))
       .toMatchObject({ DATABASE_URL: url, DATABASE_SSL_MODE: 'verify-full', LOCAL_ONLY_MODE: true, EXTRACTION_MODE: 'rules' });
   });
+  it('accepts verified-TLS PostgreSQL and Redis in the private event Compose network', () => {
+    const DATABASE_URL = 'postgresql://caredesk:synthetic-only@postgres:5432/caredesk';
+    const REDIS_URL = 'rediss://:synthetic-only@redis:6379';
+    expect(validateEnv({ ...environment, DATABASE_URL, REDIS_URL, DATABASE_SSL_MODE: 'verify-full' }))
+      .toMatchObject({ DATABASE_URL, REDIS_URL, DATABASE_SSL_MODE: 'verify-full', LOCAL_ONLY_MODE: true });
+  });
   it.each([
     { DATABASE_URL: 'postgres://user:do-not-print@db.abcdefghijklmnopqrst.supabase.co:5432/postgres', DATABASE_SSL_MODE: 'disable' },
     { DATABASE_URL: 'postgres://user:do-not-print@db.abcdefghijklmnopqrst.supabase.co:443/postgres', DATABASE_SSL_MODE: 'verify-full' },
@@ -53,8 +59,12 @@ describe('AI-free startup and approved storage configuration', () => {
     { DATABASE_URL: 'postgres://user:do-not-print@localhost:5432/postgres?host=api.openai.com' },
     { DATABASE_URL: 'postgres://user:do-not-print@localhost:5432/postgres?sslmode=no-verify' },
     { DATABASE_URL: 'postgres://user:do-not-print@localhost:5432/postgres#destination' },
+    { DATABASE_URL: 'postgres://user:do-not-print@postgres:5432/caredesk', DATABASE_SSL_MODE: 'disable' },
+    { DATABASE_URL: 'postgres://user:do-not-print@postgres:5433/caredesk', DATABASE_SSL_MODE: 'verify-full' },
+    { DATABASE_URL: 'postgres://user:do-not-print@postgres.external.test:5432/caredesk', DATABASE_SSL_MODE: 'verify-full' },
     { REDIS_URL: 'redis://user:do-not-print@redis:6379?host=external.test' },
     { REDIS_URL: 'redis://user:do-not-print@redis:6380' },
+    { REDIS_URL: 'rediss://user:do-not-print@redis:6379?rejectUnauthorized=false' },
   ])('rejects TLS and destination bypasses without credentials in errors', (patch) => {
     expect(() => validateEnv({ ...environment, ...patch })).toThrow('Invalid configuration');
     try { validateEnv({ ...environment, ...patch }); } catch (error) { expect(String(error)).not.toContain('do-not-print'); }

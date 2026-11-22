@@ -69,6 +69,20 @@ describe('permanent no-AI privacy contract', () => {
     expect(JSON.stringify(settings)).not.toContain(endpoint);
     expect(JSON.stringify(settings)).not.toContain('synthetic-rds-password');
   });
+  it('identifies encrypted Docker storage on the application host without calling it Supabase or exposing credentials', async () => {
+    config.set('DATABASE_URL', 'postgresql://caredesk:synthetic-database-password@postgres:5432/caredesk');
+    config.set('DATABASE_SSL_MODE', 'verify-full');
+    config.set('REDIS_URL', 'rediss://:synthetic-queue-password@redis:6379');
+    const settings = await service.getSettings(owner);
+    expect(settings).toMatchObject({ databaseLocation: 'remote', redisLocation: 'remote', storageMode: 'local',
+      extractionMode: 'rules', localOnly: true, externalAiEffective: false });
+    const outbound = settings.disclosures.outbound.join(' ');
+    expect(outbound).toContain('verified TLS to private PostgreSQL on the CareDesk app server’s Docker network');
+    expect(outbound).toContain('verified TLS to private Redis');
+    expect(outbound).toContain('This is server storage, not storage on your device');
+    expect(outbound).not.toMatch(/Supabase|Amazon RDS|nothing leaves/);
+    expect(JSON.stringify(settings)).not.toMatch(/synthetic-database-password|synthetic-queue-password|postgresql:\/\/|rediss:\/\//);
+  });
   it('distinguishes server storage from the user device and private queue placement', async () => {
     config.set('REDIS_URL', 'redis://redis:6379');
     const settings = await service.getSettings(owner);

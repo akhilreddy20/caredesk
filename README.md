@@ -12,17 +12,19 @@ The [Phase 3 template patch](docs/phase3-templates.md) adds four file-based draf
 
 If that patch reports a missing `vehicle.test.ts` and conflicts in `draft-templates.ts` and the shared index, use the [earlier-Supabase compatibility update](docs/phase3-templates-compatibility.md). It includes the missing vehicle-privacy prerequisite and requires `pnpm db:migrate` before starting the app.
 
+The [Phase 4 patch](docs/phase4-local-intake.md) adds metadata-only triage with an account-scoped content-hash cache, a temporary photo-quality/local-OCR check, and an evaluation page comparing generic rules, provider profiles and learned corrections on the same fixtures. Use [the Phase 4 Windows upgrade guide](docs/phase4-upgrade.md) for this release and [the demo walkthrough](docs/phase4-demo.md) for the correction moment. The current checkout still ingests from Drive/Gmail: WhatsApp, camera/PWA intake, forwarding and chat-export adapters are not present. The photo check does not save a document or connect those channels.
+
 ## Repository
 
 | Path | Responsibility |
 | --- | --- |
-| `apps/web` | React/TypeScript/Vite/Tailwind/RTK Query: onboarding, sources, review and settings |
+| `apps/web` | React/TypeScript/Vite/Tailwind/RTK Query: onboarding, sources, review, photo quality, evaluation and settings |
 | `apps/api` | NestJS REST, Google OAuth, BullMQ, local readers/OCR, rules, corrections, linking, actions and keyword search |
 | `packages/shared` | Domain/Zod contracts, Indian date/amount utilities and correction-rule types |
 | `supabase/migrations` | Immutable sequential migrations; `0005_local_correction_rules.sql` adds local learning/audit and `0006_mask_vehicle_identifiers.sql` masks retained vehicle identifiers |
 | `fixtures/classifier-training.json` | Separate synthetic corpus for the local TF-IDF/logistic classifier |
 | `fixtures/local-only` | English/Hindi scans and separate correction-learning training/held-out fixtures |
-| `scripts/eval-extraction.mjs` | Field/type/person/review evaluation and before/after corrections |
+| `scripts/eval-extraction.mjs` | Same-fixture generic/profile/correction evaluation and a published synthetic report |
 | `scripts/check-no-ai.mjs` | Source/dependency policy check, also run by CI |
 | `Dockerfile`, `docker-compose.production.yml` | Node.js 22 app/frontend/worker image, bundled English/Hindi OCR, private Redis; hosted database |
 | `.env.production.example` | Same-origin HTTPS, verified Supabase TLS and production runtime settings |
@@ -196,6 +198,8 @@ Routes use `/api`, the authenticated httpOnly cookie and CSRF protection for mut
 | `POST /documents/:id/reprocess` | Retry a current source/correction revision |
 | `GET /documents/:id/drafts?kind=...&language=...` | Local renewal/checklist/parent/payment template and source metadata |
 | `GET /documents/drafts/languages` | Installed template languages and human-review status |
+| `POST /capture/preview` | Temporary authenticated JPEG/PNG quality/OCR check; no document ingestion or retained image |
+| `GET /evaluation/report` | Validated synthetic same-fixture comparison; missing/stale reports are disclosed |
 | `GET/PATCH /privacy/settings` | Fixed no-AI policy, storage disclosures and sender domains |
 | `GET /correction-rules`, `GET /correction-rules/audit` | Reusable labels and lifecycle/application history |
 | `DELETE /correction-rules/:id` | Delete an owned rule |
@@ -226,11 +230,17 @@ pnpm typecheck
 pnpm test
 pnpm build
 pnpm eval:extraction --report=extraction-evaluation.json
+pnpm eval:caredesk
+pnpm demo:correction
 ```
 
-The evaluator uses actual local readers/extraction/assignment on synthetic fixtures, including English/Hindi scans. It reports per-field accuracy, document-type accuracy, person-assignment accuracy, review rate, timing and failures. A separate experiment feeds **five corrections** for one synthetic provider and measures **four other documents** before/after learning. Corrected training documents are excluded from the held-out comparison; classifier training data is separate as well.
+The evaluator uses actual local readers/extraction/assignment on synthetic fixtures, including English/Hindi scans. It reports per-field accuracy, document-type accuracy, person-assignment accuracy, review rate, timing and failures. All three comparison modes score **the same 16 documents and 160 fields**. Five separate teaching corrections are excluded from that score; the four held-out documents have different values. Classifier training data is separate as well. The original eight fixtures and two scans retain their source metadata; the extra inline texts explicitly model synthetic email messages as documented in the report.
 
-See [the prior extraction verification report](docs/local-only-refactor.md#verification-results) for the measured baseline and its limitations. The current commands above rerun the checks against this source. Fixture scores demonstrate behavior and do not establish accuracy on arbitrary paperwork or prove a live cloud deployment.
+`pnpm eval:caredesk` publishes the validated aggregate report for `/evaluation`. It requires working local English/Hindi OCR and does not read database or OAuth credentials from `.env`. Install the language data first; an unavailable engine does not produce a successful published result. `TESSDATA_PREFIX` may point to an already installed data directory. `pnpm eval:extraction` still prints a diagnostic report without publishing; `--strict` also fails on measured field mismatches. The evaluation page describes the fixture-run scope of its **0 bytes to AI services** line. This does not claim zero Google or configured Supabase traffic.
+
+`pnpm demo:correction` runs the existing local HTTP/database integration example: confirm a source-backed date, learn its label, process a different value from the same sender, then delete the rule and verify it stops applying. It uses synthetic records and does not send a message.
+
+See [the Phase 4 verification report](docs/phase4-verification.md) for this release's measurements, failures and limitations. The [prior extraction report](docs/local-only-refactor.md#verification-results) remains a historical baseline. Fixture scores demonstrate behavior and do not establish accuracy on arbitrary paperwork or prove a live cloud deployment.
 
 ## Troubleshooting
 

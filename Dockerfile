@@ -35,6 +35,7 @@ COPY --from=build --chown=node:node /app/packages/shared/dist ./packages/shared/
 # The runtime guard and one-off migration runner share the storage policy.
 COPY --from=build --chown=node:node /app/scripts ./scripts
 COPY --from=build --chown=node:node /app/supabase/migrations ./supabase/migrations
+COPY --from=build --chown=node:node /app/supabase/baselines ./supabase/baselines
 COPY --from=build --chown=node:node /app/fixtures/classifier-training.json ./fixtures/classifier-training.json
 USER node
 EXPOSE 3001

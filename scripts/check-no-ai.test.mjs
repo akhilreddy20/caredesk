@@ -52,6 +52,7 @@ test('migration startup rejects unapproved destinations, URL overrides and unver
   const isolatedScript = join(isolatedScripts, 'migrate.mjs');
   await writeFile(isolatedScript, await readFile(script));
   await writeFile(join(isolatedScripts, 'storage-policy.cjs'), await readFile(new URL('./storage-policy.cjs', import.meta.url)));
+  await writeFile(join(isolatedScripts, 'migration-runner.mjs'), await readFile(new URL('./migration-runner.mjs', import.meta.url)));
   try { for (const [url, mode] of [
     ['postgres://local:private-synthetic@remote.example.test/database', 'verify-full'],
     ['not a URL: private-synthetic', 'verify-full'],

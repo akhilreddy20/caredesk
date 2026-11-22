@@ -98,10 +98,32 @@ describe('AI-free Google and configured-storage network boundary', () => {
     expect(() => socket.connect({ host: '::1', port: 5432 })).toThrow('blocked');
     expect(original).toHaveBeenCalledTimes(1);
   });
+  it('permits only the configured RDS socket, without allowing AWS HTTP or other database hosts', () => {
+    const socket = new net.Socket();
+    const original = vi.spyOn(net.Socket.prototype, 'connect').mockReturnValue(socket);
+    const host = 'caredesk-demo.abcdefghijkl.us-west-2.rds.amazonaws.com';
+    const options = { databaseUrl: `postgres://caredesk:synthetic-only@${host}:5432/caredesk`, databaseSslMode: 'verify-full' as const };
+    restore = installNetworkGuard(options);
+    expect(() => socket.connect({ host, port: 5432 })).not.toThrow();
+    for (const [hostname, port] of [[host, 443], [host, 5433],
+      ['another-db.abcdefghijkl.us-west-2.rds.amazonaws.com', 5432],
+      ['caredesk-demo.cluster-abcdefghijkl.us-west-2.rds.amazonaws.com', 5432],
+      ['db.abcdefghijklmnopqrst.supabase.co', 5432], ['127.0.0.1', 5432],
+      ['bedrock-runtime.us-west-2.amazonaws.com', 443], ['api.anthropic.com', 443]] as const) {
+      expect(() => socket.connect({ host: hostname, port })).toThrow('blocked');
+    }
+    expect(() => socket.connect({ host, port: 5432, rejectUnauthorized: false } as net.NetConnectOpts)).toThrow('blocked');
+    for (const url of [`https://${host}:5432`, `https://${host}`, 'https://bedrock-runtime.us-west-2.amazonaws.com/model/test/invoke']) {
+      expect(() => assertHttpAllowed(url, options)).toThrow('blocked');
+    }
+    expect(original).toHaveBeenCalledTimes(1);
+  });
   it.each([
     { databaseUrl: 'postgres://postgres:secret@db.abcdefghijklmnopqrst.supabase.co:5432/postgres', databaseSslMode: 'disable' as const },
     { databaseUrl: 'postgres://postgres:secret@db.abcdefghijklmnopqrst.supabase.co:5432/postgres?host=external.test' },
     { databaseUrl: 'postgres://postgres:secret@localhost:5432/postgres?sslmode=no-verify' },
+    { databaseUrl: 'postgres://caredesk:synthetic-only@caredesk-demo.abcdefghijkl.us-west-2.rds.amazonaws.com:5432/caredesk', databaseSslMode: 'disable' as const },
+    { databaseUrl: 'postgres://caredesk:synthetic-only@caredesk-demo.abcdefghijkl.us-west-2.rds.amazonaws.com:5432/caredesk?host=external.test' },
     { redisUrl: 'redis://redis:6379?host=external.test' },
     { redisUrl: 'rediss://cache.example.test:6379' },
   ])('rejects unapproved storage configuration before installing a guard', (options) => {

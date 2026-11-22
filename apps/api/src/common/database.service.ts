@@ -26,13 +26,8 @@ export class DatabaseService implements OnApplicationShutdown {
       idleTimeoutMillis: 30000,
       statement_timeout: 20000,
       application_name: 'caredesk-api',
-      options: '-c search_path=public,extensions,pg_catalog',
-    });
-    this.pool.on('connect', (client) => {
-      // Queued first on each new connection, including existing pgvector installs.
-      void client.query(`SELECT set_config('search_path',format('public,%I,pg_catalog',n.nspname),false)
-        FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace WHERE e.extname='vector'`)
-        .catch(() => this.logger.warn('Database schema configuration failed. Check migrations.'));
+      // Runtime search uses PostgreSQL's built-in full-text functions only.
+      options: '-c search_path=pg_catalog,public',
     });
     this.pool.on('error', () => this.logger.warn('Database connection failed. Check database connectivity.'));
   }

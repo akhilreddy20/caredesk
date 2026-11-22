@@ -41,7 +41,7 @@ describe('permanent no-AI privacy contract', () => {
       externalProvider: null, externalModel: null, localModelEndpoint: '', storageMode: 'local' });
   });
   it('discloses Supabase storage and private Docker Redis without enabling AI or exposing credentials', async () => {
-    config.set('DATABASE_URL', 'postgresql://operator:synthetic-private-password@db.synthetic-project.supabase.co:5432/postgres?sslmode=verify-full');
+    config.set('DATABASE_URL', 'postgresql://operator:synthetic-private-password@db.syntheticproject.supabase.co:5432/postgres');
     config.set('REDIS_URL', 'redis://redis:6379');
     const settings = await service.getSettings(owner);
     expect(settings).toMatchObject({ databaseLocation: 'remote', redisLocation: 'remote', storageMode: 'remote',
@@ -54,7 +54,20 @@ describe('permanent no-AI privacy contract', () => {
     expect(outbound).toContain('Your browser receives');
     expect(outbound).not.toMatch(/refuses startup|storage stay|nothing leaves/);
     expect(JSON.stringify(settings)).not.toContain('synthetic-private-password');
-    expect(JSON.stringify(settings)).not.toContain('synthetic-project');
+    expect(JSON.stringify(settings)).not.toContain('syntheticproject');
+  });
+  it('identifies RDS storage accurately without exposing its endpoint or credentials', async () => {
+    const endpoint = 'caredesk-demo.abcdefghijkl.us-west-2.rds.amazonaws.com';
+    config.set('DATABASE_URL', `postgresql://operator:synthetic-rds-password@${endpoint}:5432/caredesk`);
+    config.set('DATABASE_SSL_MODE', 'verify-full');
+    const settings = await service.getSettings(owner);
+    expect(settings).toMatchObject({ databaseLocation: 'remote', storageMode: 'remote',
+      extractionMode: 'rules', localOnly: true, externalAiEffective: false });
+    const outbound = settings.disclosures.outbound.join(' ');
+    expect(outbound).toContain('verified TLS to the configured Amazon RDS PostgreSQL database');
+    expect(outbound).not.toContain('Supabase');
+    expect(JSON.stringify(settings)).not.toContain(endpoint);
+    expect(JSON.stringify(settings)).not.toContain('synthetic-rds-password');
   });
   it('distinguishes server storage from the user device and private queue placement', async () => {
     config.set('REDIS_URL', 'redis://redis:6379');

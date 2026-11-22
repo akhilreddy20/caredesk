@@ -36,6 +36,8 @@ describe('AI-free startup and approved storage configuration', () => {
     'postgresql://postgres:encoded%40password@db.abcdefghijklmnopqrst.supabase.co:5432/postgres',
     'postgresql://postgres.abcdefghijklmnopqrst:encoded%40password@aws-0-ap-south-1.pooler.supabase.com:5432/postgres',
     'postgresql://postgres.abcdefghijklmnopqrst:encoded%40password@aws-1-eu-west-2.pooler.supabase.com:5432/postgres',
+    'postgresql://caredesk:encoded%40password@caredesk-demo.abcdefghijkl.us-west-2.rds.amazonaws.com:5432/caredesk',
+    'postgresql://caredesk:encoded%40password@caredesk-demo.cluster-abcdefghijkl.ap-south-1.rds.amazonaws.com:5432/caredesk',
   ])('permits configured hosted PostgreSQL with verified TLS: %s', (url) => {
     expect(validateEnv({ ...environment, DATABASE_URL: url, DATABASE_SSL_MODE: 'verify-full', REDIS_URL: 'redis://redis:6379' }))
       .toMatchObject({ DATABASE_URL: url, DATABASE_SSL_MODE: 'verify-full', LOCAL_ONLY_MODE: true, EXTRACTION_MODE: 'rules' });
@@ -45,6 +47,9 @@ describe('AI-free startup and approved storage configuration', () => {
     { DATABASE_URL: 'postgres://user:do-not-print@db.abcdefghijklmnopqrst.supabase.co:443/postgres', DATABASE_SSL_MODE: 'verify-full' },
     { DATABASE_URL: 'postgres://user:do-not-print@aws-0-ap-south-1.pooler.supabase.com:6543/postgres', DATABASE_SSL_MODE: 'verify-full' },
     { DATABASE_URL: 'postgres://user:do-not-print@db.abcdefghijklmnopqrst.supabase.co.evil.test:5432/postgres', DATABASE_SSL_MODE: 'verify-full' },
+    { DATABASE_URL: 'postgres://user:do-not-print@caredesk-demo.abcdefghijkl.us-west-2.rds.amazonaws.com:5432/caredesk', DATABASE_SSL_MODE: 'disable' },
+    { DATABASE_URL: 'postgres://user:do-not-print@caredesk-demo.abcdefghijkl.us-west-2.rds.amazonaws.com:443/caredesk', DATABASE_SSL_MODE: 'verify-full' },
+    { DATABASE_URL: 'postgres://user:do-not-print@caredesk-demo.abcdefghijkl.us-west-2.rds.amazonaws.com.evil.test:5432/caredesk', DATABASE_SSL_MODE: 'verify-full' },
     { DATABASE_URL: 'postgres://user:do-not-print@localhost:5432/postgres?host=api.openai.com' },
     { DATABASE_URL: 'postgres://user:do-not-print@localhost:5432/postgres?sslmode=no-verify' },
     { DATABASE_URL: 'postgres://user:do-not-print@localhost:5432/postgres#destination' },

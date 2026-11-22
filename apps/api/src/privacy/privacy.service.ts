@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { privacySettingsPatchSchema, type AiAuditEntry, type AiAuditResponse, type AiPurpose,
   type DocumentAiStatus, type ExternalAiApproval, type PrivacySettings } from '@caredesk/shared';
 import { DatabaseService } from '../common/database.service';
+import { databaseTarget } from '../../../../scripts/storage-policy.cjs';
 
 interface SettingsRow { sender_allowlist: string[] }
 interface ItemRow { id: string; content_version: string; correction_version: number; in_scope: boolean; status: DocumentAiStatus['status'] }
@@ -24,6 +25,9 @@ export class PrivacyService {
     if (!row) throw new UnauthorizedException('Your session has ended.');
     const databaseLocation = this.location('DATABASE_URL');
     const redisLocation = this.location('REDIS_URL');
+    const databaseProvider = databaseTarget(this.config.getOrThrow<string>('DATABASE_URL'),
+      this.config.get<'verify-full' | 'disable'>('DATABASE_SSL_MODE', 'verify-full')).location;
+    const databaseName = databaseProvider === 'rds' ? 'Amazon RDS PostgreSQL' : 'Supabase PostgreSQL';
     return {
       extractionMode: 'rules', localOnly: true, allowExternalAi: false, globalLocalOnly: true,
       externalAiEffective: false, externalConfigured: false, externalProviderConfigured: false,
@@ -52,7 +56,7 @@ export class PrivacyService {
         outbound: [
           'Google receives read-only OAuth requests, selected folder/message IDs and Gmail search queries. Google returns selected source content.',
           databaseLocation === 'remote'
-            ? 'Stored account and family data, extracted records, short excerpts, learned rules and audit history are sent over verified TLS to the configured Supabase PostgreSQL database.'
+            ? `Stored account and family data, extracted records, short excerpts, learned rules and audit history are sent over verified TLS to the configured ${databaseName} database.`
             : 'Stored records go to PostgreSQL on the app server’s loopback interface. This is server storage, not storage on your device.',
           redisLocation === 'remote'
             ? 'Queue account/item/revision IDs and job state go to private Redis on this deployment’s Docker network. Original files and full email bodies are not queued.'

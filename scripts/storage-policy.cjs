@@ -4,6 +4,15 @@
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1']);
 const SUPABASE_DIRECT = /^db\.[a-z0-9]{8,64}\.supabase\.co$/;
 const SUPABASE_POOLER = /^aws-\d+-[a-z]{2}(?:-[a-z]+)+-\d+\.pooler\.supabase\.com$/;
+// AWS-owned instance and cluster endpoint forms only. This does not prove
+// account ownership; runtime permits only the exact configured host/port and
+// the database client must verify that host against the server certificate.
+const RDS_POSTGRES = /^[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\.((?:cluster-(?:ro-|custom-)?)?[a-z0-9]+)\.[a-z]{2}(?:-[a-z]+)+-\d+\.rds\.amazonaws\.com$/;
+
+function isRdsPostgresHost(hostname) {
+  const match = RDS_POSTGRES.exec(hostname);
+  return !!match && match[1].length <= 63;
+}
 
 function normalizeSocketHost(host) {
   return String(host).toLowerCase().replace(/^\[([^\]]+)\]$/, '$1');
@@ -29,8 +38,12 @@ function databaseTarget(value, sslMode = 'verify-full') {
   if (!['verify-full', 'disable'].includes(sslMode)) throw new Error('DATABASE_SSL_MODE must be verify-full or disable.');
   const { hostname, port } = parseUrl(value, 'DATABASE_URL', ['postgres:', 'postgresql:'], 5432);
   if (LOOPBACK_HOSTS.has(hostname)) return { hostname, port, location: 'loopback', tls: sslMode === 'verify-full' };
+  if (isRdsPostgresHost(hostname) && port === 5432) {
+    if (sslMode !== 'verify-full') throw new Error('Amazon RDS requires DATABASE_SSL_MODE=verify-full.');
+    return { hostname, port, location: 'rds', tls: true };
+  }
   if (!(SUPABASE_DIRECT.test(hostname) || SUPABASE_POOLER.test(hostname)) || port !== 5432) {
-    throw new Error('DATABASE_URL must use loopback PostgreSQL or a configured Supabase direct/session-pooler host on port 5432.');
+    throw new Error('DATABASE_URL must use loopback PostgreSQL, a configured Supabase direct/session-pooler host, or a standard Amazon RDS endpoint on port 5432.');
   }
   if (sslMode !== 'verify-full') throw new Error('Hosted Supabase requires DATABASE_SSL_MODE=verify-full.');
   return { hostname, port, location: 'supabase', tls: true };

@@ -39,6 +39,7 @@ export class PrivacyService {
           'Family names, aliases and dates of birth; source settings, Google IDs/links, masked titles and processing metadata.',
           'Extracted fields, last-four sensitive references, positioned evidence snippets, short search chunks, corrections, links and action decisions.',
           'Vehicle registrations retain only their last four characters and a per-account keyed matching fingerprint; full registrations are used only in processing memory.',
+          'A bounded in-memory triage cache holds account-scoped hashes and rule decisions for up to five minutes; it contains no document bodies and is cleared for the account on deletion.',
           'Email sender, subject and date plus an identifier-masked excerpt of at most 1,500 characters.',
           'Provider/sender-scoped correction rules containing labels and positions, plus creation, application and deletion audit metadata; rules do not store corrected personal values.',
           'Historical approval/audit metadata from older releases remains until account deletion. It cannot authorize processing in this release.',

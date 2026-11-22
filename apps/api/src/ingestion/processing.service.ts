@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { createHash } from 'node:crypto';
 import { extractionOutputSchema, type ExtractionOutput, type SourceType } from '@caredesk/shared';
 import { DatabaseService } from '../common/database.service';
 import type { ProcessingJob } from '../common/queue.service';
@@ -71,7 +72,8 @@ export class ProcessingService {
         sourceText = message.text;
         email = { excerpt: redactSensitiveText(message.text).slice(0, 1500), sender: message.sender, date: message.date };
         const triage = await this.triage.classify(job.userId, { sourceType: 'gmail', title: message.subject || item.title,
-          sender: message.sender, text: message.text });
+          sender: message.sender, mimeType: 'message/rfc822',
+          contentHash: createHash('sha256').update(message.text, 'utf8').digest('hex') });
         readWarnings.push(...triage.reviewReasons);
         stage = 'extract';
         const text = `Subject: ${message.subject || item.title}\nFrom: ${message.sender}\nDate: ${message.date ?? 'not stated'}\n\n${message.text}`;
@@ -87,9 +89,12 @@ export class ProcessingService {
         const bytes = ['image/jpeg', 'image/png'].includes(item.mime_type) && !this.config.get<boolean>('OCR_ENABLED', true)
           ? Buffer.alloc(0) : await this.drive.downloadFile(job.userId, item.external_id, job.version);
         stage = 'read';
+        const triage = await this.triage.classify(job.userId, { sourceType: 'drive', title: item.title,
+          filename: item.title, mimeType: item.mime_type,
+          ...(bytes.length ? { contentHash: createHash('sha256').update(bytes).digest('hex') } : {}) });
         const read = await readDriveContent(bytes, item.mime_type, item.title);
         sourceText = read.sourceText;
-        readWarnings = read.reviewReasons;
+        readWarnings = [...read.reviewReasons, ...triage.reviewReasons];
         stage = 'extract';
         extracted = await this.extraction.extract({ ...read.input, context, knownNames, learnedRules });
         if (extracted.sourceText !== undefined) sourceText = extracted.sourceText;

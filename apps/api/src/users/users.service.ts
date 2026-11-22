@@ -4,6 +4,7 @@ import type { QueryResultRow } from 'pg';
 import { DatabaseService } from '../common/database.service';
 import { CryptoService } from '../common/crypto.service';
 import { QueueService } from '../common/queue.service';
+import { TriageService } from '../triage/triage.service';
 
 export interface CredentialRow extends QueryResultRow {
   id: string;
@@ -17,7 +18,8 @@ const PUBLIC_COLUMNS = 'id, email, language, created_at';
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly db: DatabaseService, private readonly crypto: CryptoService, private readonly queue: QueueService) {}
+  constructor(private readonly db: DatabaseService, private readonly crypto: CryptoService, private readonly queue: QueueService,
+    private readonly triage: TriageService) {}
 
   private toPublic(row: Pick<CredentialRow, 'id' | 'email' | 'language' | 'created_at'>): User {
     return { id: row.id, email: row.email, language: row.language, createdAt: new Date(row.created_at).toISOString() };
@@ -67,6 +69,7 @@ export class UsersService {
   async deleteAllData(id: string): Promise<void> {
     // Foreign keys cascade through members, sources, metadata, and every future-phase table.
     await this.db.query('DELETE FROM users WHERE id=$1', [id]);
+    this.triage.clearUser(id);
     await this.queue.removeUserJobs(id).catch(() => undefined);
   }
 }

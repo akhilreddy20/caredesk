@@ -10,6 +10,8 @@ Existing installations should follow [the Supabase Windows upgrade guide](docs/s
 
 The [Phase 3 template patch](docs/phase3-templates.md) adds four file-based draft types with linked-source citations. Follow [its Windows upgrade guide](docs/phase3-templates-upgrade.md) when updating the Supabase release. The [Supabase verification report](docs/supabase-verification.md) records that earlier release's 581 application tests, five policy checks, startup observations and deployment limitations.
 
+If that patch reports a missing `vehicle.test.ts` and conflicts in `draft-templates.ts` and the shared index, use the [earlier-Supabase compatibility update](docs/phase3-templates-compatibility.md). It includes the missing vehicle-privacy prerequisite and requires `pnpm db:migrate` before starting the app.
+
 ## Repository
 
 | Path | Responsibility |

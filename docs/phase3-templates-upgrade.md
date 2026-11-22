@@ -1,5 +1,7 @@
 # Phase 3 template patch: Windows upgrade
 
+**Earlier Supabase installation:** if the check reports a missing `apps/api/src/common/vehicle.test.ts` together with conflicts in `draft-templates.ts` and `packages/shared/src/index.ts`, use [the compatibility update](phase3-templates-compatibility.md). That earlier source lacks a prerequisite privacy update and needs migration `0006` before startup. The no-migration instructions below apply to the newer baseline stated here.
+
 This patch updates the Supabase/no-AI release with four local draft templates and linked-source citations. It changes no database schema, credentials, dependency versions or storage/network configuration. The earlier `docs/local-only-upgrade.md` is not part of this patch, so the documentation conflict from the previous update does not apply here.
 
 The patch baseline is Supabase release `e51064a64e785c6df2ab559e7a482fce4974635c`. Use Git's applicability check below for your actual working folder; a matching folder does not need that commit in its local history.

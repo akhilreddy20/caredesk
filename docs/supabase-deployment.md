@@ -68,13 +68,13 @@ Linux host commands, from the repository root:
 
 ```bash
 if [ ! -e .env.production ]; then
-  cp .env.production.example .env.production
+  cp .env.example .env.production
 fi
 chmod 600 .env.production
 mkdir -p certs
 ```
 
-Edit `.env.production` and fill the Supabase URL, CA path, Google credentials, secrets and real domain. For example:
+Edit `.env.production` and apply the production overrides from the public `.env.example` template. Fill the Supabase URL, CA path, Google credentials, secrets and real domain. For example:
 
 ```dotenv
 NODE_ENV=production
@@ -88,6 +88,8 @@ REDIS_URL=redis://redis:6379
 EXTRACTION_MODE=rules
 LOCAL_ONLY_MODE=true
 WORKER_ENABLED=true
+TESSERACT_PATH=/usr/bin/tesseract
+TESSDATA_PREFIX=
 ```
 
 Replace the example domain in all three locations with the same real HTTPS origin, without a trailing path. Production requires secure cookies. The frontend is served at `/`; the API remains under `/api`. There is no public browser API-base URL or client-side database credential to build into the frontend.

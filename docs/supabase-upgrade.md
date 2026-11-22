@@ -107,7 +107,7 @@ This starts only the development Redis container; it does not start a second Pos
 
 ## 5. Deploy the application host
 
-On the chosen Linux Docker host, use `.env.production.example` as a template for a **private** `.env.production`. Copy the stable secrets and selected database configuration, then set the production domain, secure cookies and exact HTTPS Google callback. The CA path changes to `/run/caredesk-certs/supabase-ca.crt` inside the container; put the certificate in the host's `certs` directory.
+On the chosen Linux Docker host, copy `.env.example` to a **private** `.env.production` and apply the production overrides documented at the end of the template. Copy the stable secrets and selected database configuration, then set the production domain, secure cookies and exact HTTPS Google callback. The CA path changes to `/run/caredesk-certs/supabase-ca.crt` inside the container; put the certificate in the host's `certs` directory. Use `/usr/bin/tesseract` and the image's installed language data rather than a Windows host path.
 
 Follow [the deployment procedure](supabase-deployment.md#5-build-migrate-once-then-start) to build, run migrations once and start app/Redis. Configure an HTTPS reverse proxy and Google OAuth redirect for the new domain. Nest serves the built frontend and `/api` from one origin; BullMQ workers continue inside that same running API container.
 

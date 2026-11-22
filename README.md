@@ -2,6 +2,8 @@
 
 CareDesk turns selected family Google Drive files and Gmail messages into records, cross-source links, coverage gaps, mismatches and due-date actions. Uncertain OCR, names, dates and document types require human review.
 
+This repository contains application source and explicitly synthetic regression fixtures. Keep real family documents, Google credential downloads, private keys and populated environment files outside Git. The only tracked environment template is `.env.example`; copy it to a private `.env` for development or `.env.production` for the existing Docker deployment.
+
 **This release has one extractor, `LocalRulesExtractor`, and no LLM integration.** OCR, extraction, drafts and search run on the CareDesk application host. The selected Supabase PostgreSQL database stores retained records over verified TLS. Google OAuth, Drive and Gmail remain read-only integrations, and Redis runs locally or on the supplied private Docker network. Installing dependencies, Docker images and OCR language data is a separate setup step.
 
 The flow is **Google sign-in → family/source selection → Sync and process → review uncertain fields → prioritized actions through `GET /api/actions`**. Review also provides English/Hindi template drafts and source-label learning. Settings shows the fixed no-AI policy, actual storage destination, sender domains, reusable correction rules, audit history and data deletion.
@@ -27,7 +29,7 @@ The [Phase 4 patch](docs/phase4-local-intake.md) adds metadata-only triage with 
 | `scripts/eval-extraction.mjs` | Same-fixture generic/profile/correction evaluation and a published synthetic report |
 | `scripts/check-no-ai.mjs` | Source/dependency policy check, also run by CI |
 | `Dockerfile`, `docker-compose.production.yml` | Node.js 22 app/frontend/worker image, bundled English/Hindi OCR, private Redis; hosted database |
-| `.env.production.example` | Same-origin HTTPS, verified Supabase TLS and production runtime settings |
+| `.env.example` | Complete configuration template with placeholders, local defaults and production overrides |
 | [`docs/supabase-deployment.md`](docs/supabase-deployment.md) | Current Supabase, production Docker, HTTPS and Google setup |
 | [`docs/supabase-upgrade.md`](docs/supabase-upgrade.md) | Windows patch/full-source upgrade and deliberate database selection |
 | [`docs/local-only-refactor.md`](docs/local-only-refactor.md) | Previous release's extraction architecture and measured fixture baseline |
@@ -84,11 +86,47 @@ This development command starts Redis on loopback; PostgreSQL is the selected Su
 
 Supabase direct/session PostgreSQL on port 5432 is supported with certificate verification. Arbitrary remote database hosts, transaction-pooler port 6543 and managed Redis hosts are not enabled. A new URL selects another database; it does not transfer or delete records. See [existing-data choices](docs/supabase-upgrade.md#3-keep-or-select-the-supabase-database-deliberately).
 
+## Environment variables
+
+The root `.env.example` documents every application setting plus the optional Compose password and OCR language-data directory. Non-secret local defaults are supplied; credential fields contain replacement instructions. Do not commit the filled file or put credentials in frontend code.
+
+| Group | Variables | Purpose |
+| --- | --- | --- |
+| Application | `NODE_ENV`, `PORT`, `WEB_ORIGIN`, `API_ORIGIN` | Runtime mode, listening port and allowed application origins |
+| PostgreSQL | `DATABASE_URL`, `DATABASE_SSL_MODE`, `DATABASE_SSL_CA` | Selected database connection and certificate verification |
+| Local services | `REDIS_URL`, `LOCAL_POSTGRES_PASSWORD` | BullMQ Redis and the optional development PostgreSQL container |
+| Google OAuth | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | Read-only Google sign-in and source access |
+| Session/encryption | `JWT_SECRET`, `TOKEN_ENCRYPTION_KEY`, `COOKIE_SECURE`, `SESSION_TTL_SECONDS` | Session protection, token encryption and cookie lifetime |
+| Local rules | `EXTRACTION_MODE`, `LOCAL_ONLY_MODE`, `CLASSIFICATION_CONFIDENCE_THRESHOLD` | Fixed rules/no-AI mode and review threshold |
+| OCR | `OCR_ENABLED`, `TESSERACT_PATH`, `TESSDATA_PREFIX`, `OCR_TIMEOUT_MS`, `OCR_MAX_PAGES` | Installed local OCR engine, languages and bounded processing |
+| Input limits | `GOOGLE_DOWNLOAD_MAX_BYTES`, `EXTRACT_MAX_INPUT_CHARS`, `SYNC_MAX_ITEMS_PER_SOURCE` | Download, text and inventory limits |
+| Worker | `WORKER_ENABLED`, `WORKER_CONCURRENCY` | Existing in-process BullMQ worker controls |
+| Person matching | `PERSON_MATCH_THRESHOLD`, `PERSON_MATCH_MARGIN` | Minimum alias-match score and separation from alternatives |
+
+`TESSDATA_PREFIX` is optional and inherited by the isolated OCR process. Leave it empty when the installed language data is found automatically. Ordinary OS variables such as `PATH` and `SystemRoot` are inherited from the host and do not belong in the application template. No browser-side secret or external AI key is required.
+
 ## Live HTTPS deployment
 
 The production image builds the frontend and serves it through Nest from the same origin as `/api`. It includes native Tesseract `eng+hin`, the classifier corpus, runtime storage policy and migration runner. API and BullMQ workers run continuously in one process; Redis has a private internal Docker network and persistent volume.
 
-Configure `.env.production` from its example, using one HTTPS origin for `WEB_ORIGIN` and `API_ORIGIN`, secure cookies and an exact Google HTTPS callback. On the Linux host, build the image, run `pnpm db:migrate` once through a one-off container, then start app/Redis and a host HTTPS reverse proxy. Migrations do not run automatically per container. Follow [the complete deployment steps](docs/supabase-deployment.md); production image creation and live account/domain checks must run in your deployment environment.
+Configure `.env.production` from `.env.example`, applying its production overrides: one HTTPS origin for `WEB_ORIGIN` and `API_ORIGIN`, secure cookies, the container CA path and an exact Google HTTPS callback. Keep existing encryption keys when upgrading. On a Linux host, the current Compose workflow is:
+
+```bash
+# Create a private production file only when one does not already exist.
+if [ ! -e .env.production ]; then
+  cp .env.example .env.production
+fi
+chmod 600 .env.production
+mkdir -p certs
+# Fill credentials and apply the production overrides before the commands below.
+docker compose --env-file .env.production -f docker-compose.production.yml config --quiet
+docker compose --env-file .env.production -f docker-compose.production.yml build app
+docker compose --env-file .env.production -f docker-compose.production.yml run --rm --no-deps app pnpm db:migrate
+docker compose --env-file .env.production -f docker-compose.production.yml up -d
+docker compose --env-file .env.production -f docker-compose.production.yml ps
+```
+
+The app binds to the host's loopback port 3001; configure an HTTPS reverse proxy before exposing it. Migrations do not run automatically per container. Follow [the complete deployment steps](docs/supabase-deployment.md) for production overrides, Google callbacks and the proxy. Image creation and live account/domain checks must run in the deployment environment. This is the existing combined app/worker Compose stack, not an AWS deployment.
 
 ## 3. Google Cloud setup
 

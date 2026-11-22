@@ -1,6 +1,7 @@
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
+import tls from 'node:tls';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { allowedGoogleUrl, assertHttpAllowed, installNetworkGuard } from './network-guard';
 
@@ -120,6 +121,17 @@ describe('AI-free Google and configured-storage network boundary', () => {
       expect(() => assertHttpAllowed(value, options)).toThrow('blocked');
     }
     expect(original).toHaveBeenCalledTimes(2);
+  });
+  it('allows Node built-in TLS hostname checks for configured Redis, never custom or disabled verification', () => {
+    const socket = new net.Socket();
+    const original = vi.spyOn(net.Socket.prototype, 'connect').mockReturnValue(socket);
+    restore = installNetworkGuard({ redisUrl: 'rediss://:synthetic-only@redis:6379' });
+    const secure = { host: 'redis', port: 6379, checkServerIdentity: tls.checkServerIdentity };
+    expect(() => socket.connect(secure as net.NetConnectOpts)).not.toThrow();
+    expect(() => socket.connect({ ...secure, checkServerIdentity: () => undefined } as net.NetConnectOpts)).toThrow('blocked');
+    expect(() => socket.connect({ ...secure, rejectUnauthorized: false } as net.NetConnectOpts)).toThrow('blocked');
+    expect(() => socket.connect({ ...secure, port: 6380 } as net.NetConnectOpts)).toThrow('blocked');
+    expect(original).toHaveBeenCalledTimes(1);
   });
   it('permits only the configured RDS socket, without allowing AWS HTTP or other database hosts', () => {
     const socket = new net.Socket();

@@ -1,6 +1,7 @@
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
+import tls from 'node:tls';
 import { syncBuiltinESMExports } from 'node:module';
 import { databaseTarget, normalizeSocketHost, redisTarget } from '../../../../scripts/storage-policy.cjs';
 
@@ -131,7 +132,10 @@ export function installNetworkGuard(options: NetworkGuardOptions = {}): () => vo
     };
     const hostname = normalizeSocketHost(connection.host ?? connection.hostname ?? 'localhost');
     const port = Number(connection.port);
-    if (connection.path || connection.lookup || connection.createConnection || connection.checkServerIdentity
+    // Node's normal TLS socket supplies its built-in identity checker here.
+    // Reject custom checkers, but do not block TLS-verified Redis connections.
+    if (connection.path || connection.lookup || connection.createConnection
+      || (connection.checkServerIdentity !== undefined && connection.checkServerIdentity !== tls.checkServerIdentity)
       || connection.rejectUnauthorized === false
       || (connection.servername && normalizeSocketHost(connection.servername) !== hostname)
       || !permittedDestinations.has(tuple(hostname, port))) throw new OutboundNetworkBlockedError();

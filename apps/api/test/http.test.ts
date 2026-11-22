@@ -10,6 +10,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DriveFilesResponse, FamilyMember, GmailPreviewResponse, ItemsResponse, Source, SyncResponse, User } from '@caredesk/shared';
+import { evaluationReportSchema } from '@caredesk/shared';
 import type { AuthService as AuthServiceType } from '../src/auth/auth.service';
 
 // Load the actual tsc output, which carries constructor injection metadata. The
@@ -327,6 +328,18 @@ describe('real Nest HTTP application with isolated external services', () => {
     expect(sources.body).toEqual([]);
     const inventory = await request(server).get('/api/items').set(sessionHeaders(other)).expect(200);
     expect((inventory.body as ItemsResponse).total).toBe(0);
+  });
+
+  it('serves the guarded synthetic evaluation snapshot only to authenticated users', async () => {
+    await request(server).get('/api/evaluation/report').expect(401);
+    const response = await request(server).get('/api/evaluation/report').set(sessionHeaders(owner)).expect(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.body.status).toBe('available');
+    const report = evaluationReportSchema.parse(response.body.report);
+    expect(report.comparison.map(entry => entry.mode)).toEqual(['generic', 'profiles', 'corrected']);
+    expect(report.comparison.every(entry => entry.fieldAccuracy.total === report.documentCount * report.fieldCount)).toBe(true);
+    expect(report.aiTransfer).toEqual({ bytes: 0, scope: 'this_fixture_run', networkAttempts: 0, guardInstalled: true });
+    expect((await database.query('SELECT id FROM items')).rows).toEqual([]);
   });
 
   it('persists language preference and clears cookies plus all owned data on account deletion', async () => {

@@ -83,7 +83,7 @@ export interface Classification {
   type: DocType; confidence: number; quote?: string; method: 'keywords' | 'sender_keywords' | 'tfidf_logistic' | 'uncertain';
   reasons: string[]; scores: Partial<Record<DocType, number>>;
 }
-export function classifyDocument(text: string, sender?: string, threshold = 0.7): Classification {
+export function classifyDocument(text: string, sender?: string, threshold = 0.7, options: { providerProfiles?: boolean } = {}): Classification {
   const lines = text.split(/\r?\n|[;|]/u).map((line) => line.trim()).filter(Boolean);
   const scores: Partial<Record<DocType, number>> = {};
   const strong = new Map<DocType, string>(); const quotes = new Map<DocType, string>();
@@ -94,7 +94,7 @@ export function classifyDocument(text: string, sender?: string, threshold = 0.7)
     quotes.set(rule.type, quote);
     if (rule.weight >= 6) strong.set(rule.type, quote);
   }
-  const profile = identifyProvider(text, sender);
+  const profile = options.providerProfiles === false ? { profile: null, source: null } : identifyProvider(text, sender);
   if (profile.source === 'sender' && profile.profile) for (const type of profile.profile.documentTypes) scores[type] = (scores[type] ?? 0) + 0.5;
   const uncertain = (reason: string): Classification => ({ type: 'other', confidence: 0.35, method: 'uncertain', reasons: [reason], scores });
   const receipt = strong.has('premium_receipt'), notice = strong.has('renewal_notice');

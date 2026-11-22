@@ -35,7 +35,8 @@ export class LocalRulesExtractor implements Extractor {
   }
 
   fromPrepared(prepared: PreparedText, input?: ExtractionInput): ExtractionResult {
-    const parsed = prepared.text.trim() ? parseDocumentText(prepared.text, { sender: input?.sender, locations: prepared.locations, learnedRules: input?.learnedRules, classificationThreshold: this.config.get<number>('CLASSIFICATION_CONFIDENCE_THRESHOLD', 0.7) }) : { data: emptyExtraction(), reviewReasons: [] };
+    const parsed = prepared.text.trim() ? parseDocumentText(prepared.text, { sender: input?.sender, locations: prepared.locations, learnedRules: input?.learnedRules,
+      providerProfiles: input?.providerProfiles, classificationThreshold: this.config.get<number>('CLASSIFICATION_CONFIDENCE_THRESHOLD', 0.7) }) : { data: emptyExtraction(), reviewReasons: [] };
     if (prepared.ocrConfidence !== null) {
       // Poor OCR cannot be rescued by strong labels or a confident classifier.
       const fieldConfidence = Math.min(prepared.ocrConfidence,

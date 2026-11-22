@@ -1,0 +1,42 @@
+{
+  "synthetic": true,
+  "description": "Held-out provider-anchor cases used in every comparison mode. These are not classifier training or correction-teaching documents.",
+  "cases": [
+    {
+      "id": "profile-star-health",
+      "title": "Synthetic health insurance policy",
+      "expectedMemberRelation": "father",
+      "text": "Health insurance policy\nProvider: Star Health\nName of Proposer: Ramesh Kumar\nPolicy Identifier: SH-2026-004321\nIssue date: 01/01/2026\nPolicy End Date: 31/12/2026\nTotal Premium Including GST: INR 18420\nCovered persons: Ramesh Kumar\n",
+      "expected": {
+        "doc_type": "health_insurance",
+        "person_name": "Ramesh Kumar",
+        "provider": "Star Health",
+        "reference_last4": "4321",
+        "amount": { "value": 18420, "currency": "INR" },
+        "issue_date": "2026-01-01",
+        "expiry_date": "2026-12-31",
+        "due_date": null,
+        "covered_persons": ["Ramesh Kumar"],
+        "vehicle_reg": null
+      }
+    },
+    {
+      "id": "profile-bescom-bill",
+      "title": "Synthetic electricity bill",
+      "expectedMemberRelation": "mother",
+      "text": "Electricity bill\nProvider: BESCOM\nConsumer Name: Savitri\nAccount ID: BES-2026-008866\nBill Date: 01/12/2026\nLast Date for Payment: 15/12/2026\nNet Amount Due: INR 1260\n",
+      "expected": {
+        "doc_type": "utility_bill",
+        "person_name": "Savitri",
+        "provider": "BESCOM",
+        "reference_last4": "8866",
+        "amount": { "value": 1260, "currency": "INR" },
+        "issue_date": "2026-12-01",
+        "expiry_date": null,
+        "due_date": "2026-12-15",
+        "covered_persons": [],
+        "vehicle_reg": null
+      }
+    }
+  ]
+}

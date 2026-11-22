@@ -1,0 +1,147 @@
+{
+  "schemaVersion": 1,
+  "synthetic": true,
+  "generatedAt": "2026-11-22T01:26:28.672Z",
+  "fixtureDate": "2026-11-21",
+  "fixtureSetHash": "b7e019efd85fdf53b1d037d7b597126a977f831a39fe3a7d0ff02e9503c262e7",
+  "runtimeFingerprint": "02085ded9069603117ebfcacf825e4ac739705651b98c732bb1f13be06e28d98",
+  "documentCount": 16,
+  "fieldCount": 10,
+  "groups": {
+    "main": 8,
+    "scans": 2,
+    "providerProfiles": 2,
+    "correctionHoldout": 4
+  },
+  "benchmarkConfiguration": {
+    "classificationThreshold": 0.7,
+    "personMatchThreshold": 0.82,
+    "personMatchMargin": 0.06,
+    "ocrEnabled": true,
+    "ocrLanguages": [
+      "eng",
+      "hin"
+    ],
+    "ocrMaxPages": 10,
+    "maxInputChars": 40000
+  },
+  "comparison": [
+    {
+      "mode": "generic",
+      "label": "Generic rules",
+      "fieldAccuracy": {
+        "correct": 145,
+        "total": 160,
+        "accuracy": 0.90625
+      },
+      "docTypeAccuracy": {
+        "correct": 15,
+        "total": 16,
+        "accuracy": 0.9375
+      },
+      "personAssignmentAccuracy": {
+        "correct": 15,
+        "total": 16,
+        "accuracy": 0.9375
+      },
+      "needsReview": {
+        "count": 10,
+        "total": 16,
+        "rate": 0.625
+      },
+      "failedDocuments": 0,
+      "msPerDocument": 224.6
+    },
+    {
+      "mode": "profiles",
+      "label": "With provider profiles",
+      "fieldAccuracy": {
+        "correct": 153,
+        "total": 160,
+        "accuracy": 0.95625
+      },
+      "docTypeAccuracy": {
+        "correct": 15,
+        "total": 16,
+        "accuracy": 0.9375
+      },
+      "personAssignmentAccuracy": {
+        "correct": 16,
+        "total": 16,
+        "accuracy": 1
+      },
+      "needsReview": {
+        "count": 8,
+        "total": 16,
+        "rate": 0.5
+      },
+      "failedDocuments": 0,
+      "msPerDocument": 225.825
+    },
+    {
+      "mode": "corrected",
+      "label": "After five user corrections",
+      "fieldAccuracy": {
+        "correct": 157,
+        "total": 160,
+        "accuracy": 0.98125
+      },
+      "docTypeAccuracy": {
+        "correct": 15,
+        "total": 16,
+        "accuracy": 0.9375
+      },
+      "personAssignmentAccuracy": {
+        "correct": 16,
+        "total": 16,
+        "accuracy": 1
+      },
+      "needsReview": {
+        "count": 4,
+        "total": 16,
+        "rate": 0.25
+      },
+      "failedDocuments": 0,
+      "msPerDocument": 225.862
+    }
+  ],
+  "corrections": {
+    "teachingCount": 5,
+    "heldOutCount": 4,
+    "provider": "Suraksha Mutual",
+    "trainingExcluded": true
+  },
+  "aiTransfer": {
+    "bytes": 0,
+    "scope": "this_fixture_run",
+    "networkAttempts": 0,
+    "guardInstalled": true
+  },
+  "correctionDemo": {
+    "field": "expiry_date",
+    "sender": "notice@suraksha.example",
+    "provider": "Suraksha Mutual",
+    "scope": "provider",
+    "before": null,
+    "corrected": "2027-01-25",
+    "nextBefore": null,
+    "nextAfter": "2027-07-25",
+    "nextExpected": "2027-07-25",
+    "success": true,
+    "learnedLiteralValue": false
+  },
+  "limitations": [
+    "Ten exact factual fields per document are scored; summaries, confidence, processing metadata and evidence are diagnostics.",
+    "These small synthetic samples do not establish real-world accuracy or a calibrated confidence probability.",
+    "Source-script person names can differ from a Romanized expected string while family assignment is correct.",
+    "Historical policy expiry is deliberately withheld from a current-expiry field even when an older reference fixture expects it.",
+    "The five corrections teach one provider-scoped label; correction teaching documents are excluded from all comparison stages.",
+    "The three headline stages score the same original ten fixtures, two extra provider-label fixtures and four held-out correction fixtures.",
+    "The same locally prepared OCR text is reused across stages; reported timings add that shared acquisition duration to each stage extraction.",
+    "Provider-anchor fixtures are deliberately synthetic coverage tests, not independent evidence of population-wide improvements.",
+    "Inline correction cases model decoded RFC822 messages from notice@suraksha.example with a health-policy subject. Profile cases use their declared subjects and documents@fixtures.example; both sender domains are benchmark-only allow-list entries. Bodies and expected values are unchanged.",
+    "The local classifier is trained separately from the main, scan and correction-learning evaluation documents.",
+    "Synthetic single-part EML is adapted through production MIME/header/text helpers; this is not a live Gmail fetch.",
+    "Transport observations cover the parent process; the separate OCR worker installs the guard and uses the local Tesseract executable."
+  ]
+}

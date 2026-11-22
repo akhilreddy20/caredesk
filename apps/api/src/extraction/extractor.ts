@@ -23,6 +23,8 @@ export interface ExtractionInput {
   context?: ExtractionContext;
   locations?: SourceLocation[];
   learnedRules?: readonly LearnedFieldRule[];
+  /** Internal benchmark switch; production callers leave provider profiles enabled. */
+  providerProfiles?: boolean;
 }
 
 export interface ExtractionResult {

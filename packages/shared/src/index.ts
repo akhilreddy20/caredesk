@@ -6,6 +6,7 @@ export * from './privacy';
 export * from './corrections';
 export * from './vehicle';
 export * from './drafts';
+export * from './evaluation';
 export * from './capture';
 
 export const DOC_TYPES = PHASE2_DOC_TYPES;

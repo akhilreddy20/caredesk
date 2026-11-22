@@ -4,7 +4,7 @@ import { identifyProvider, normalizeProvider, profileAnchor, type ProfileField }
 import { applyLearnedRules } from '../corrections/rule-engine';
 
 export interface SourceLocation { page: number | null; line: number; text: string; ocrConfidence?: number }
-export interface ParseOptions { sender?: string; locations?: SourceLocation[]; learnedRules?: readonly LearnedFieldRule[]; classificationThreshold?: number }
+export interface ParseOptions { sender?: string; locations?: SourceLocation[]; learnedRules?: readonly LearnedFieldRule[]; classificationThreshold?: number; providerProfiles?: boolean }
 
 type Field = ExtractionOutput['evidence'][number]['field'];
 type DocType = ExtractionOutput['doc_type'];
@@ -55,9 +55,9 @@ export function parseDocumentText(text: string, options: ParseOptions = {}): { d
   const lines = text.split(/\r?\n|[;|]/u).map((line) => line.trim()).filter(Boolean);
   const reasons = new Set<string>();
   const evidence: ExtractionOutput['evidence'] = [];
-  const classified = classifyDocument(text, options.sender, options.classificationThreshold ?? 0.7);
+  const classified = classifyDocument(text, options.sender, options.classificationThreshold ?? 0.7, { providerProfiles: options.providerProfiles });
   classified.reasons.forEach((reason) => reasons.add(reason));
-  const { profile } = identifyProvider(text, options.sender);
+  const profile = options.providerProfiles === false ? null : identifyProvider(text, options.sender).profile;
   const strengths: number[] = [];
   const valuesFor = (field: ProfileField, pattern: RegExp): Labelled[] => {
     const custom = profileAnchor(profile, field);
